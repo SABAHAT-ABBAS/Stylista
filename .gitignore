@@ -1,0 +1,25 @@
+
+# Frontend dependencies
+frontend/node_modules/
+
+# Expo
+frontend/.expo/
+frontend/.expo-shared/
+
+# Python environment
+backend/venv/
+**/__pycache__/
+*.pyc
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Private uploads
+backend/uploads/
+
+# IDE and OS
+.vscode/
+.DS_Store
+Thumbs.db
