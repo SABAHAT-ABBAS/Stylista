@@ -1,3 +1,5 @@
+import os
+from dotenv import load_dotenv
 
 from datetime import datetime, timedelta, timezone
 
@@ -13,8 +15,14 @@ from database import SessionLocal
 from models.user import User
 
 
-# JWT Configuration
-SECRET_KEY = "CHANGE_THIS_TO_A_RANDOM_SECRET_KEY"
+
+
+load_dotenv()
+
+SECRET_KEY = os.getenv("SECRET_KEY")
+
+if not SECRET_KEY:
+    raise RuntimeError("SECRET_KEY is missing from the .env file")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
 

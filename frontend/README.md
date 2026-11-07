@@ -2,6 +2,26 @@
 
 This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
 
+## Mobile authentication setup
+
+The mobile app connects to the FastAPI backend at `EXPO_PUBLIC_API_URL`. For Expo Go on a physical Android phone, set this to the computer's Wi-Fi IPv4 address, not `localhost` or `127.0.0.1`. Copy `.env.example` to `.env.local` and replace `YOUR_COMPUTER_LAN_IP` with the computer's current LAN address. `.env.local` is ignored by Git.
+
+Run the backend from the `backend` directory so it accepts connections from the local network:
+
+```powershell
+.\venv\Scripts\Activate.ps1
+uvicorn main:app --host 0.0.0.0 --port 8000
+```
+
+In another PowerShell window, start Expo from `frontend`:
+
+```powershell
+npm install
+npx expo start
+```
+
+The phone and computer must be on the same Wi-Fi network. Allow Python/Uvicorn through Windows Firewall if the phone cannot connect. The JWT is stored with Expo SecureStore on mobile devices; passwords are never saved locally.
+
 ## Get started
 
 1. Install dependencies

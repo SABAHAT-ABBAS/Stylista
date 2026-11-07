@@ -6,8 +6,10 @@ import {
   StyleSheet,
   TouchableOpacity,
   StatusBar,
+  Pressable,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
 
 export default function WelcomeScreen() {
   return (
@@ -46,11 +48,19 @@ export default function WelcomeScreen() {
       <View style={styles.bottomSection}>
         <TouchableOpacity
           style={styles.button}
-          onPress={() => console.log('Get Started pressed')}
+          onPress={() => router.push('/register')}
         >
           <Text style={styles.buttonText}>GET STARTED</Text>
           <Text style={styles.arrow}>→</Text>
         </TouchableOpacity>
+
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/login')}
+          style={styles.loginButton}
+        >
+          <Text style={styles.loginText}>Already have an account? Log in</Text>
+        </Pressable>
 
         <Text style={styles.footer}>
           STYLE BEGINS WITH WHAT YOU HAVE.
@@ -136,6 +146,14 @@ const styles = StyleSheet.create({
     fontSize: 12,
     letterSpacing: 2,
     fontWeight: '600',
+  },
+  loginButton: {
+    alignItems: 'center',
+    paddingVertical: 16,
+  },
+  loginText: {
+    color: '#827B74',
+    fontSize: 13,
   },
   arrow: {
     color: '#FFFFFF',

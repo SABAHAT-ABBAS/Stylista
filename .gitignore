@@ -23,3 +23,6 @@ backend/uploads/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Cloudflare executable
+backend/cloudflared.exe
