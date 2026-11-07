@@ -1,5 +1,8 @@
 
 from sqlalchemy import create_engine, text
+from sqlalchemy.orm import declarative_base
+
+Base = declarative_base()
 from sqlalchemy.engine import URL
 
 # SQL Server connection configuration
@@ -19,7 +22,13 @@ engine = create_engine(
     connection_url,
     pool_pre_ping=True
 )
+from sqlalchemy.orm import sessionmaker
 
+SessionLocal = sessionmaker(
+    autocommit=False,
+    autoflush=False,
+    bind=engine
+)
 # Test database connection
 def test_connection():
     try:
