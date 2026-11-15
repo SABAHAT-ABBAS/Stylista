@@ -2,12 +2,15 @@ from fastapi import FastAPI
 from sqlalchemy import text
 from database import engine
 from routers.auth import router as auth_router
+from routers.clothing import router as clothing_router
+
 app = FastAPI(
     title="Stylista API",
     description="AI-Powered Personal Wardrobe and Styling Assistant",
     version="1.0.0"
 )
 app.include_router(auth_router)
+app.include_router(clothing_router)
 
 @app.get("/")
 def home():

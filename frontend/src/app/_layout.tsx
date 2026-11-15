@@ -24,7 +24,7 @@ export default function RootLayout() {
         if (token) {
           await getCurrentUser(token);
           if (active) {
-            router.replace('/dashboard');
+            router.replace('/wardrobe');
           }
         }
       } catch {

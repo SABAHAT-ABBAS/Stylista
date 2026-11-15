@@ -49,7 +49,7 @@ export default function LoginScreen() {
       });
 
       await saveAuthToken(response.access_token);
-      router.replace('/dashboard');
+      router.replace('/wardrobe');
     } catch (error) {
       setServerError(getApiErrorMessage(error));
     } finally {

@@ -123,6 +123,15 @@ export default function DashboardScreen() {
                 <Text style={styles.secondaryButtonText}>TRY AGAIN</Text>
               </Pressable>
             ) : null}
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push('/wardrobe')}
+              style={styles.secondaryButton}
+            >
+              <Text style={styles.secondaryButtonText}>
+                OPEN DIGITAL WARDROBE
+              </Text>
+            </Pressable>
           </>
         )}
 
@@ -196,6 +205,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     letterSpacing: 1.5,
+    textAlign: 'center',
   },
   logoutButton: {
     alignItems: 'center',
