@@ -42,6 +42,39 @@ export interface ClothingItem {
   IsFavorite: boolean;
 }
 
+export interface Outfit {
+  OutfitId: number;
+  UserId: number;
+  OutfitName: string | null;
+  Occasion: string;
+  Occasions: string[];
+  Description: string | null;
+  IsFavorite: boolean;
+  CreatedAt: string | null;
+  Items: ClothingItem[];
+  PieceCount: number;
+}
+
+export type OutfitOccasion =
+  | 'Casual'
+  | 'University'
+  | 'Office'
+  | 'Formal'
+  | 'Party'
+  | 'Wedding'
+  | 'Daily Wear'
+  | 'Festive'
+  | 'Travel'
+  | 'Other';
+
+export interface OutfitPayload {
+  outfit_name: string;
+  occasions: OutfitOccasion[];
+  description: string;
+  is_favorite: boolean;
+  item_ids: number[];
+}
+
 export interface ClothingItemPayload {
   categoryId: number;
   itemName: string;
@@ -331,6 +364,56 @@ export function updateClothingFavorite(
   });
 }
 
+export function getOutfits(token: string): Promise<Outfit[]> {
+  return request<Outfit[]>('/outfits/', { token });
+}
+
+export function getOutfit(token: string, outfitId: number): Promise<Outfit> {
+  return request<Outfit>(`/outfits/${outfitId}`, { token });
+}
+
+export function createOutfit(
+  token: string,
+  payload: OutfitPayload
+): Promise<Outfit> {
+  return request<Outfit>('/outfits/', {
+    method: 'POST',
+    body: payload,
+    token,
+  });
+}
+
+export function updateOutfit(
+  token: string,
+  outfitId: number,
+  payload: OutfitPayload
+): Promise<Outfit> {
+  return request<Outfit>(`/outfits/${outfitId}`, {
+    method: 'PUT',
+    body: payload,
+    token,
+  });
+}
+
+export function deleteOutfit(token: string, outfitId: number): Promise<void> {
+  return request<void>(`/outfits/${outfitId}`, {
+    method: 'DELETE',
+    token,
+  });
+}
+
+export function updateOutfitFavorite(
+  token: string,
+  outfitId: number,
+  isFavorite: boolean
+): Promise<Outfit> {
+  return request<Outfit>(`/outfits/${outfitId}/favorite`, {
+    method: 'PATCH',
+    body: { is_favorite: isFavorite },
+    token,
+  });
+}
+
 export function deleteClothingItem(
   token: string,
   itemId: number
@@ -346,6 +429,10 @@ export function getClothingImageUrl(imagePath: string): string {
     return imagePath;
   }
   return `${API_BASE_URL}${imagePath.startsWith('/') ? imagePath : `/${imagePath}`}`;
+}
+
+export function getClothingCutoutUrl(itemId: number): string {
+  return getClothingImageUrl(`/clothing/${itemId}/cutout`);
 }
 
 export function getApiErrorMessage(error: unknown): string {

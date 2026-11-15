@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AppNavigationDrawer } from '@/components/app-navigation-drawer';
 import { AuthMessage, authPalette } from '@/components/auth-ui';
 import {
   ApiError,
@@ -159,6 +160,7 @@ export default function ClothingDetailScreen() {
     <SafeAreaView style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.header}>
+          <AppNavigationDrawer />
           <Pressable
             accessibilityRole="button"
             onPress={() => router.back()}

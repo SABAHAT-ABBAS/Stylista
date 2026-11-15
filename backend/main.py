@@ -3,6 +3,7 @@ from sqlalchemy import text
 from database import engine
 from routers.auth import router as auth_router
 from routers.clothing import router as clothing_router
+from routers.outfits import router as outfits_router
 
 app = FastAPI(
     title="Stylista API",
@@ -11,6 +12,7 @@ app = FastAPI(
 )
 app.include_router(auth_router)
 app.include_router(clothing_router)
+app.include_router(outfits_router)
 
 @app.get("/")
 def home():

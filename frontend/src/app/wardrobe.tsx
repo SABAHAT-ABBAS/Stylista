@@ -21,6 +21,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AuthMessage, authPalette } from '@/components/auth-ui';
+import { AppNavigationDrawer } from '@/components/app-navigation-drawer';
 import {
   ApiError,
   ClothingCategory,
@@ -759,21 +760,19 @@ export default function WardrobeScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[
+          styles.content,
+          selectionMode && styles.contentWithSelectionFooter,
+        ]}
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.header}>
+          <AppNavigationDrawer />
           <View>
             <Text style={styles.logo}>stylista.</Text>
             <Text style={styles.tagline}>YOUR PERSONAL STYLE SPACE</Text>
           </View>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.push('/dashboard')}
-            style={styles.accountButton}
-          >
-            <Text style={styles.accountButtonText}>ACCOUNT</Text>
-          </Pressable>
+          <View style={styles.headerSpacer} />
         </View>
 
         <Text style={styles.eyebrow}>YOUR STYLE, REIMAGINED</Text>
@@ -1254,6 +1253,33 @@ export default function WardrobeScreen() {
           </>
         )}
       </ScrollView>
+      {selectionMode ? (
+        <View style={styles.selectionFooter}>
+          <Text style={styles.footerSelectedCount}>
+            {selectedItemIds.size} selected
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{
+              disabled: selectedItemIds.size === 0 || bulkDeleting,
+            }}
+            disabled={selectedItemIds.size === 0 || bulkDeleting}
+            onPress={() =>
+              router.push({
+                pathname: '/outfit-builder',
+                params: { itemIds: Array.from(selectedItemIds).join(',') },
+              })
+            }
+            style={[
+              styles.createOutfitButton,
+              (selectedItemIds.size === 0 || bulkDeleting) &&
+                styles.disabledButton,
+            ]}
+          >
+            <Text style={styles.createOutfitText}>CREATE OUTFIT</Text>
+          </Pressable>
+        </View>
+      ) : null}
       <Modal
         animationType="fade"
         onRequestClose={() => {
@@ -1528,11 +1554,17 @@ const styles = StyleSheet.create({
     padding: 28,
     paddingBottom: 52,
   },
+  contentWithSelectionFooter: {
+    paddingBottom: 24,
+  },
   header: {
     alignItems: 'center',
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginBottom: 52,
+  },
+  headerSpacer: {
+    width: 42,
   },
   logo: {
     color: authPalette.charcoal,
@@ -1545,19 +1577,6 @@ const styles = StyleSheet.create({
     fontSize: 8,
     letterSpacing: 1.7,
     marginTop: 4,
-  },
-  accountButton: {
-    borderColor: authPalette.border,
-    borderRadius: 9,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-  },
-  accountButtonText: {
-    color: authPalette.charcoal,
-    fontSize: 10,
-    fontWeight: '600',
-    letterSpacing: 1.4,
   },
   eyebrow: {
     color: authPalette.rose,
@@ -1925,10 +1944,39 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 14,
   },
+  selectionFooter: {
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderTopColor: authPalette.border,
+    borderTopWidth: 1,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingVertical: 11,
+  },
+  footerSelectedCount: {
+    color: authPalette.charcoal,
+    fontSize: 14,
+    fontWeight: '600',
+  },
   selectedCount: {
     color: authPalette.charcoal,
     fontSize: 13,
     fontWeight: '500',
+  },
+  createOutfitButton: {
+    alignItems: 'center',
+    backgroundColor: authPalette.rose,
+    borderRadius: 9,
+    justifyContent: 'center',
+    minHeight: 38,
+    paddingHorizontal: 12,
+  },
+  createOutfitText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '700',
+    letterSpacing: 0.6,
   },
   deleteSelectedButton: {
     alignItems: 'center',

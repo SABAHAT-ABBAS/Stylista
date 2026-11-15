@@ -1,6 +1,9 @@
+import hashlib
+import io
 import logging
 import re
 import uuid
+from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
 
@@ -34,6 +37,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/clothing", tags=["Clothing"])
 
 UPLOAD_DIRECTORY = Path(__file__).resolve().parents[1] / "uploads"
+CUTOUT_DIRECTORY = UPLOAD_DIRECTORY / "cutouts"
 MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024
 IMAGE_TYPES = {
     "image/jpeg": (b"\xff\xd8\xff", ".jpg"),
@@ -43,6 +47,14 @@ IMAGE_TYPES = {
 IMAGE_PATH_PATTERN = re.compile(r"^[0-9a-f]{32}\.(?:jpg|png|webp)$")
 
 UPLOAD_DIRECTORY.mkdir(parents=True, exist_ok=True)
+CUTOUT_DIRECTORY.mkdir(parents=True, exist_ok=True)
+
+
+@lru_cache(maxsize=1)
+def _background_removal_session():
+    from rembg import new_session
+
+    return new_session("u2net")
 
 
 def _commit(db: Session, failure_detail: str) -> None:
@@ -586,6 +598,86 @@ def get_clothing_image(
         media_type=media_type,
         headers={
             "Cache-Control": "private, max-age=300",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get("/{item_id}/cutout", response_class=FileResponse)
+def get_clothing_cutout(
+    item_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> FileResponse:
+    item = _item_or_404(db, item_id, current_user.UserId)
+    if not item.ImagePath:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="This clothing item has no image to isolate.",
+        )
+
+    filename = item.ImagePath.rsplit("/", maxsplit=1)[-1]
+    if not IMAGE_PATH_PATTERN.fullmatch(filename):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The original clothing image is unavailable.",
+        )
+    source_path = (UPLOAD_DIRECTORY / filename).resolve()
+    if source_path.parent != UPLOAD_DIRECTORY.resolve() or not source_path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The original clothing image is unavailable.",
+        )
+
+    try:
+        source_bytes = source_path.read_bytes()
+        source_hash = hashlib.sha256(source_bytes).hexdigest()
+        cutout_path = CUTOUT_DIRECTORY / f"{item_id}-{source_hash}.png"
+        if not cutout_path.is_file():
+            from rembg import remove
+
+            isolated_image = remove(
+                source_bytes,
+                session=_background_removal_session(),
+                post_process_mask=True,
+            )
+            if not isolated_image.startswith(b"\x89PNG\r\n\x1a\n"):
+                raise ValueError("The background remover did not return a PNG.")
+            from PIL import Image
+
+            with Image.open(io.BytesIO(isolated_image)) as processed_image:
+                if "A" not in processed_image.getbands():
+                    raise ValueError("The isolated image has no transparency.")
+                alpha_min, alpha_max = processed_image.getchannel("A").getextrema()
+                if alpha_min == 255 or alpha_max == 0:
+                    raise ValueError("The background could not be separated.")
+
+            temporary_path = CUTOUT_DIRECTORY / (
+                f".{item_id}-{source_hash}-{uuid.uuid4().hex}.tmp"
+            )
+            try:
+                temporary_path.write_bytes(isolated_image)
+                temporary_path.replace(cutout_path)
+            finally:
+                temporary_path.unlink(missing_ok=True)
+    except ModuleNotFoundError as exc:
+        logger.info("Optional rembg package is unavailable for clothing cutouts")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Background isolation is not installed; the original photo is available.",
+        ) from exc
+    except Exception as exc:
+        logger.exception("Could not isolate clothing image for item %s", item_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="This photo could not be isolated; the original photo is available.",
+        ) from exc
+
+    return FileResponse(
+        cutout_path,
+        media_type="image/png",
+        headers={
+            "Cache-Control": "private, max-age=31536000, immutable",
             "X-Content-Type-Options": "nosniff",
         },
     )

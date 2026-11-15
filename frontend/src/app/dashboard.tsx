@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AppNavigationDrawer } from '@/components/app-navigation-drawer';
 import { AuthMessage, authPalette } from '@/components/auth-ui';
 import { ApiError, getApiErrorMessage, getCurrentUser } from '@/lib/api';
 import { clearAuthToken, getAuthToken } from '@/lib/auth-storage';
@@ -99,7 +100,11 @@ export default function DashboardScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.content}>
-        <Text style={styles.logo}>stylista.</Text>
+        <View style={styles.topBar}>
+          <AppNavigationDrawer />
+          <Text style={styles.logo}>stylista.</Text>
+          <View style={styles.headerSpacer} />
+        </View>
         <Text style={styles.eyebrow}>YOUR PERSONAL STYLE SPACE</Text>
 
         {loading ? (
@@ -131,6 +136,20 @@ export default function DashboardScreen() {
               <Text style={styles.secondaryButtonText}>
                 OPEN DIGITAL WARDROBE
               </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push('/outfit-builder')}
+              style={styles.secondaryButton}
+            >
+              <Text style={styles.secondaryButtonText}>CREATE AN OUTFIT</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push('/outfits')}
+              style={styles.secondaryButton}
+            >
+              <Text style={styles.secondaryButtonText}>MY OUTFITS</Text>
             </Pressable>
           </>
         )}
@@ -165,6 +184,14 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     letterSpacing: -1.5,
     marginBottom: 36,
+  },
+  topBar: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  headerSpacer: {
+    width: 42,
   },
   eyebrow: {
     color: authPalette.rose,
