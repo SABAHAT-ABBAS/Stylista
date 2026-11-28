@@ -1,4 +1,6 @@
 import logging
+import sys
+from pathlib import Path
 from typing import Annotated, get_args
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -11,6 +13,8 @@ from models.outfit import Outfit, outfit_items, outfit_occasions
 from models.user import User
 from schemas.clothing import ClothingItemResponse
 from schemas.outfit import (
+    OutfitCompatibilityRequest,
+    OutfitCompatibilityResponse,
     OutfitOccasion,
     OutfitFavoriteRequest,
     OutfitResponse,
@@ -21,6 +25,10 @@ from security import get_current_user, get_db
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/outfits", tags=["Outfits"])
 KNOWN_OCCASIONS = frozenset(get_args(OutfitOccasion))
+ML_DIR = Path(__file__).resolve().parents[1] / "ml"
+if str(ML_DIR) not in sys.path:
+    sys.path.insert(0, str(ML_DIR))
+UPLOAD_DIRECTORY = Path(__file__).resolve().parents[1] / "uploads"
 
 
 def _outfit_or_404(db: Session, outfit_id: int, user_id: int) -> Outfit:
@@ -198,6 +206,73 @@ def get_outfits(
         .all()
     )
     return [_outfit_response(db, outfit, request) for outfit in outfits]
+
+
+@router.post(
+    "/compatibility",
+    response_model=OutfitCompatibilityResponse,
+)
+def predict_outfit_compatibility(
+    payload: OutfitCompatibilityRequest,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> OutfitCompatibilityResponse:
+    items = _owned_items(db, payload.item_ids, current_user.UserId)
+
+    image_paths: list[Path] = []
+    category_names: list[str] = []
+    for item in items:
+        category_name = (
+            db.query(ClothingCategory.CategoryName)
+            .filter(ClothingCategory.CategoryId == item.CategoryId)
+            .scalar()
+        )
+        if category_name is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Clothing item {item.ItemId} has no category.",
+            )
+        category_names.append(category_name)
+
+        if not item.ImagePath:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Clothing item {item.ItemId} has no uploaded image.",
+            )
+        filename = item.ImagePath.rsplit("/", maxsplit=1)[-1]
+        image_path = UPLOAD_DIRECTORY / filename
+        if not image_path.is_file():
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"The uploaded image for item {item.ItemId} is unavailable.",
+            )
+        image_paths.append(image_path)
+
+    try:
+        from inference.category_inference import CategoryInferenceError
+        from inference.clip_inference import ClipInferenceError
+        from inference.color_inference import ColorInferenceError
+        from inference.outfit_service import predict_uploaded_outfit
+        from inference.predictor import PredictionError
+
+        result = predict_uploaded_outfit(image_paths, category_names)
+    except (CategoryInferenceError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+    except (ClipInferenceError, ColorInferenceError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    except PredictionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+
+    return OutfitCompatibilityResponse(**result)
 
 
 @router.get("/{outfit_id}", response_model=OutfitResponse)

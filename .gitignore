@@ -26,3 +26,19 @@ Thumbs.db
 
 # Cloudflare executable
 backend/cloudflared.exe
+
+# Python cache and virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+
+# ML datasets and Kaggle upload files
+backend/ml/datasets/
+kaggle_upload/
+
+# Generated ML feature data and experiment outputs
+backend/ml/features/*.npy
+backend/ml/features/*.csv
+backend/ml/features/*/
+!backend/ml/features/*/*.py
+backend/ml/preprocessing/test_colors.png

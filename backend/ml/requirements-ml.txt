@@ -1,0 +1,11 @@
+numpy
+pandas
+scikit-learn==1.6.1
+matplotlib
+seaborn
+jupyter
+joblib
+lightgbm
+torch
+transformers
+Pillow

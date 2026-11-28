@@ -1,0 +1,57 @@
+from typing import Iterable
+
+
+CATEGORIES = (
+    "shoes",
+    "bags",
+    "jewellery",
+    "tops",
+    "bottoms",
+    "all-body",
+    "outerwear",
+    "sunglasses",
+    "hats",
+    "accessories",
+    "scarves",
+)
+
+
+# Explicit mappings for the application categories verified against the
+# training category schema. Regional or descriptive categories are rejected
+# until a reviewed mapping is approved.
+EXPLICIT_CATEGORY_NAMES = {
+    "tops": "tops",
+    "top": "tops",
+    "bottoms": "bottoms",
+    "bottom": "bottoms",
+    "dresses": "all-body",
+    "dress": "all-body",
+    "outerwear": "outerwear",
+    "shoes": "shoes",
+    "shoe": "shoes",
+    "bags": "bags",
+    "bag": "bags",
+    "accessories": "accessories",
+    "accessory": "accessories",
+    "all-body": "all-body",
+    "all body": "all-body",
+    "outer wear": "outerwear",
+}
+
+
+class CategoryInferenceError(ValueError):
+    pass
+
+
+def resolve_category(category_name: str) -> str:
+    normalized = " ".join(str(category_name).strip().lower().replace("-", " ").split())
+    direct = EXPLICIT_CATEGORY_NAMES.get(normalized)
+    if direct is not None:
+        return direct
+    raise CategoryInferenceError(
+        f"Category {category_name!r} has no verified mapping to the training schema."
+    )
+
+
+def resolve_categories(category_names: Iterable[str]) -> list[str]:
+    return [resolve_category(category_name) for category_name in category_names]

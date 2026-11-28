@@ -73,6 +73,15 @@ class OutfitFavoriteRequest(BaseModel):
     is_favorite: bool
 
 
+class OutfitCompatibilityRequest(BaseModel):
+    item_ids: list[int] = Field(min_length=2, max_length=100)
+
+
+class OutfitCompatibilityResponse(BaseModel):
+    compatibility_class: int
+    score: float
+
+
 class OutfitResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

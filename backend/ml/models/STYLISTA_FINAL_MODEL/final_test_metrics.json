@@ -1,0 +1,12 @@
+{
+    "selected_experiment": 3,
+    "model": "LightGBM",
+    "best_iteration": 2500,
+    "test_accuracy": 0.7958267300581088,
+    "test_precision": 0.7923518663534326,
+    "test_recall": 0.801769677760169,
+    "test_f1": 0.7970329526060128,
+    "test_roc_auc": 0.8803092835631259,
+    "test_examples": 30288,
+    "number_of_features": 543
+}
