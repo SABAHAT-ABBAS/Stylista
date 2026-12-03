@@ -1,5 +1,5 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -22,8 +22,10 @@ import {
   ApiError,
   ClothingCategory,
   ClothingItem,
+  OutfitCompatibilityResponse,
   OutfitOccasion,
   OutfitPayload,
+  checkOutfitCompatibility,
   createOutfit,
   getApiErrorMessage,
   getClothingCategories,
@@ -32,6 +34,7 @@ import {
   updateOutfit,
 } from '@/lib/api';
 import { clearAuthToken, getAuthToken } from '@/lib/auth-storage';
+import { deriveCompatibilityDisplay } from '@/lib/outfit-compatibility';
 import { matchesClothingSearch } from '@/lib/wardrobe-search';
 
 const OCCASIONS: OutfitOccasion[] = [
@@ -47,8 +50,7 @@ const OCCASIONS: OutfitOccasion[] = [
   'Other',
 ];
 
-const PICKER_CATEGORIES = [
-  'All',
+const PREFERRED_PICKER_CATEGORIES = [
   'Tops',
   'Bottoms',
   'Dresses',
@@ -56,6 +58,11 @@ const PICKER_CATEGORIES = [
   'Shoes',
   'Bags',
   'Accessories',
+  'Kurti',
+  'Kameez',
+  'Shalwar',
+  'Dupatta',
+  'Shalwar Kameez',
   'Traditional Wear',
 ];
 
@@ -92,6 +99,17 @@ export default function OutfitBuilderScreen() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [checkingCompatibility, setCheckingCompatibility] = useState(false);
+  const [compatibilityState, setCompatibilityState] = useState<{
+    selectionKey: string;
+    result: OutfitCompatibilityResponse | null;
+    error: string;
+  }>({
+    selectionKey: '',
+    result: null,
+    error: '',
+  });
+  const compatibilityRequestIdRef = useRef(0);
 
   const selectedItems = useMemo(() => {
     const itemsById = new Map(
@@ -102,6 +120,28 @@ export default function OutfitBuilderScreen() {
       return item ? [item] : [];
     });
   }, [selectedItemIds, wardrobeItems]);
+  const selectionKey = useMemo(
+    () =>
+      [...selectedItems.map((item) => item.ItemId)]
+        .sort((left, right) => left - right)
+        .join(','),
+    [selectedItems]
+  );
+  const compatibilityResult =
+    compatibilityState.selectionKey === selectionKey
+      ? compatibilityState.result
+      : null;
+  const compatibilityError =
+    compatibilityState.selectionKey === selectionKey
+      ? compatibilityState.error
+      : '';
+
+  useEffect(
+    () => () => {
+      compatibilityRequestIdRef.current += 1;
+    },
+    []
+  );
   const stylingSuggestions = useMemo(() => {
     if (selectedItems.length === 0) {
       return [];
@@ -208,6 +248,29 @@ export default function OutfitBuilderScreen() {
     }, [loadData])
   );
 
+  const pickerCategories = useMemo(() => {
+    const preferredOrder = new Map(
+      PREFERRED_PICKER_CATEGORIES.map(
+        (name, index) => [name.toLowerCase(), index] as const
+      )
+    );
+    const orderedNames = [...categories]
+      .sort((left, right) => {
+        const leftOrder =
+          preferredOrder.get(left.CategoryName.toLowerCase()) ??
+          Number.MAX_SAFE_INTEGER;
+        const rightOrder =
+          preferredOrder.get(right.CategoryName.toLowerCase()) ??
+          Number.MAX_SAFE_INTEGER;
+        if (leftOrder !== rightOrder) {
+          return leftOrder - rightOrder;
+        }
+        return left.CategoryName.localeCompare(right.CategoryName);
+      })
+      .map((category) => category.CategoryName);
+    return ['All', ...orderedNames];
+  }, [categories]);
+
   const visiblePickerItems = useMemo(
     () =>
       wardrobeItems.filter(
@@ -221,6 +284,8 @@ export default function OutfitBuilderScreen() {
   );
 
   function toggleItem(itemId: number): void {
+    compatibilityRequestIdRef.current += 1;
+    setCheckingCompatibility(false);
     setSelectedItemIds((current) =>
       current.includes(itemId)
         ? current.filter((id) => id !== itemId)
@@ -261,6 +326,65 @@ export default function OutfitBuilderScreen() {
     setSelectionOpen(false);
     setSearchText('');
     setSelectedCategory('All');
+  }
+
+  async function handleCheckCompatibility(): Promise<void> {
+    if (!token) {
+      router.replace('/login');
+      return;
+    }
+
+    const itemIds = selectedItems.map((item) => item.ItemId);
+    if (itemIds.length < 2) {
+      setCompatibilityState({
+        selectionKey,
+        result: null,
+        error: 'Select at least 2 wardrobe items to check AI compatibility.',
+      });
+      return;
+    }
+
+    const requestSelectionKey = selectionKey;
+    const requestId = compatibilityRequestIdRef.current + 1;
+    compatibilityRequestIdRef.current = requestId;
+    setCheckingCompatibility(true);
+    setCompatibilityState({
+      selectionKey: requestSelectionKey,
+      result: null,
+      error: '',
+    });
+
+    try {
+      const result = await checkOutfitCompatibility(token, {
+        item_ids: itemIds,
+      });
+      if (compatibilityRequestIdRef.current !== requestId) {
+        return;
+      }
+      setCompatibilityState({
+        selectionKey: requestSelectionKey,
+        result,
+        error: '',
+      });
+    } catch (checkError) {
+      if (compatibilityRequestIdRef.current !== requestId) {
+        return;
+      }
+      if (checkError instanceof ApiError && checkError.status === 401) {
+        await clearAuthToken();
+        router.replace('/login');
+        return;
+      }
+      setCompatibilityState({
+        selectionKey: requestSelectionKey,
+        result: null,
+        error: getApiErrorMessage(checkError),
+      });
+    } finally {
+      if (compatibilityRequestIdRef.current === requestId) {
+        setCheckingCompatibility(false);
+      }
+    }
   }
 
   async function handleSave(): Promise<void> {
@@ -502,6 +626,55 @@ export default function OutfitBuilderScreen() {
                 </View>
               ) : null}
 
+              <View style={styles.compatibilityCard}>
+                <Text style={styles.compatibilityEyebrow}>AI COMPATIBILITY</Text>
+                <Text style={styles.sectionTitle}>Outfit compatibility check</Text>
+                <Text style={styles.mutedText}>
+                  {selectedItems.length < 2
+                    ? 'Select at least 2 wardrobe items with uploaded photos to check compatibility.'
+                    : 'Evaluate how well your selected pieces pair together using the Stylista compatibility model.'}
+                </Text>
+
+                {compatibilityError ? (
+                  <View style={styles.compatibilityErrorWrap}>
+                    <AuthMessage message={compatibilityError} />
+                  </View>
+                ) : null}
+
+                {checkingCompatibility ? (
+                  <View style={styles.compatibilityLoadingBox}>
+                    <ActivityIndicator color={authPalette.rose} />
+                    <View style={styles.compatibilityLoadingTextWrap}>
+                      <Text style={styles.compatibilityLoadingTitle}>
+                        Analysing outfit compatibility...
+                      </Text>
+                      <Text style={styles.compatibilityLoadingHint}>
+                        The first check can take around 20–30 seconds while the
+                        AI model loads.
+                      </Text>
+                    </View>
+                  </View>
+                ) : null}
+
+                {compatibilityResult && !checkingCompatibility ? (
+                  <CompatibilityResultView result={compatibilityResult} />
+                ) : null}
+
+                <ActionButton
+                  disabled={selectedItems.length < 2 || checkingCompatibility}
+                  label={
+                    checkingCompatibility
+                      ? 'CHECKING COMPATIBILITY...'
+                      : compatibilityResult
+                        ? 'RE-CHECK COMPATIBILITY'
+                        : 'CHECK AI COMPATIBILITY'
+                  }
+                  loading={checkingCompatibility}
+                  onPress={() => void handleCheckCompatibility()}
+                  secondary
+                />
+              </View>
+
               <View style={styles.formCard}>
                 <Text style={styles.sectionTitle}>Outfit details</Text>
                 <Text style={styles.fieldLabel}>OUTFIT NAME</Text>
@@ -614,23 +787,14 @@ export default function OutfitBuilderScreen() {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.pickerChips}
           >
-            {PICKER_CATEGORIES.map((categoryName) => {
-              const exists =
-                categoryName === 'All' ||
-                categories.some(
-                  (category) =>
-                    category.CategoryName.toLowerCase() ===
-                    categoryName.toLowerCase()
-                );
-              return exists ? (
-                <ChoiceChip
-                  key={categoryName}
-                  label={categoryName}
-                  selected={selectedCategory === categoryName}
-                  onPress={() => setSelectedCategory(categoryName)}
-                />
-              ) : null;
-            })}
+            {pickerCategories.map((categoryName) => (
+              <ChoiceChip
+                key={categoryName}
+                label={categoryName}
+                selected={selectedCategory === categoryName}
+                onPress={() => setSelectedCategory(categoryName)}
+              />
+            ))}
           </ScrollView>
           <ScrollView
             contentContainerStyle={styles.pickerList}
@@ -727,30 +891,297 @@ function ChoiceChip({
   );
 }
 
+function CompatibilityResultView({
+  result,
+}: {
+  result: OutfitCompatibilityResponse;
+}) {
+  const display = deriveCompatibilityDisplay(result);
+  const barPercent = Math.round(display.rawModelProbability * 100);
+  const structural = result.structural_validation;
+  const colorAnalysis = result.color_analysis;
+
+  if (display.isStructurallyInvalid) {
+    return (
+      <View style={styles.compatibilityResultBox}>
+        <View style={styles.invalidAssessmentBanner}>
+          <View style={styles.compatibilityBadgeRow}>
+            <Text style={styles.invalidAssessmentEyebrow}>
+              FINAL OUTFIT ASSESSMENT
+            </Text>
+            <View
+              style={[
+                styles.compatibilityBadge,
+                styles.compatibilityBadgeFail,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.compatibilityBadgeText,
+                  styles.compatibilityBadgeFailText,
+                ]}
+              >
+                {display.finalLabel}
+              </Text>
+            </View>
+          </View>
+          <Text style={styles.invalidAssessmentTitle}>
+            {display.finalLabel}
+          </Text>
+          {display.structuralIssues.map((issue) => (
+            <Text key={issue} style={styles.compatibilityIssueText}>
+              • {issue}
+            </Text>
+          ))}
+        </View>
+
+        {colorAnalysis ? (
+          <View
+            style={[
+              styles.compatibilitySection,
+              styles.compatibilitySectionDivider,
+            ]}
+          >
+            <View style={styles.compatibilityBadgeRow}>
+              <Text style={styles.compatibilitySectionTitle}>
+                COLOUR ANALYSIS
+              </Text>
+              <Text style={styles.compatibilityClassText}>
+                {colorAnalysis.foreground_extraction_status === 'complete'
+                  ? 'Foreground mask'
+                  : colorAnalysis.foreground_extraction_status === 'partial'
+                    ? 'Partial fallback'
+                    : 'Raw fallback'}
+              </Text>
+            </View>
+            <View style={styles.colorSwatchRow}>
+              {colorAnalysis.items.map((colorItem, index) => (
+                <View
+                  key={`${colorItem.item_id ?? index}-${colorItem.dominant_hex}`}
+                  style={styles.colorSwatchPill}
+                >
+                  <View
+                    style={[
+                      styles.colorSwatchDot,
+                      { backgroundColor: colorItem.dominant_hex },
+                    ]}
+                  />
+                  <Text style={styles.colorSwatchLabel}>
+                    {colorItem.color_name || colorItem.dominant_hex}
+                    {colorItem.source === 'raw_image_fallback' ? ' (raw)' : ''}
+                  </Text>
+                </View>
+              ))}
+            </View>
+            {colorAnalysis.warnings.map((warning) => (
+              <Text key={warning} style={styles.compatibilityWarningText}>
+                • {warning}
+              </Text>
+            ))}
+          </View>
+        ) : null}
+
+        <View style={styles.rawMlTransparencyBox}>
+          <Text style={styles.rawMlTransparencyTitle}>
+            COMPATIBILITY SCORE WITHHELD
+          </Text>
+          <Text style={styles.rawMlTransparencyText}>
+            A compatibility score is not shown because this selection failed
+            structural validation. Adjust your selected pieces to form a valid
+            outfit structure.
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.compatibilityResultBox}>
+      {structural ? (
+        <View style={styles.compatibilitySection}>
+          <View style={styles.compatibilityBadgeRow}>
+            <Text style={styles.compatibilitySectionTitle}>
+              STRUCTURAL VALIDATION
+            </Text>
+            <View
+              style={[
+                styles.compatibilityBadge,
+                styles.compatibilityBadgePass,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.compatibilityBadgeText,
+                  styles.compatibilityBadgePassText,
+                ]}
+              >
+                Valid structure
+              </Text>
+            </View>
+          </View>
+          {display.structuralWarnings.map((warning) => (
+            <Text key={warning} style={styles.compatibilityWarningText}>
+              • {warning}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+
+      {colorAnalysis ? (
+        <View
+          style={[
+            styles.compatibilitySection,
+            structural ? styles.compatibilitySectionDivider : undefined,
+          ]}
+        >
+          <View style={styles.compatibilityBadgeRow}>
+            <Text style={styles.compatibilitySectionTitle}>
+              COLOUR ANALYSIS
+            </Text>
+            <Text style={styles.compatibilityClassText}>
+              {colorAnalysis.foreground_extraction_status === 'complete'
+                ? 'Foreground mask'
+                : colorAnalysis.foreground_extraction_status === 'partial'
+                  ? 'Partial fallback'
+                  : 'Raw fallback'}
+            </Text>
+          </View>
+          {colorAnalysis.mean_compatibility_score !== null ? (
+            <Text style={styles.compatibilityColorSummary}>
+              Colour harmony:{' '}
+              <Text style={styles.compatibilityColorSummaryValue}>
+                {colorAnalysis.mean_compatibility_score.toFixed(1)} / 100
+              </Text>
+            </Text>
+          ) : null}
+          <View style={styles.colorSwatchRow}>
+            {colorAnalysis.items.map((colorItem, index) => (
+              <View
+                key={`${colorItem.item_id ?? index}-${colorItem.dominant_hex}`}
+                style={styles.colorSwatchPill}
+              >
+                <View
+                  style={[
+                    styles.colorSwatchDot,
+                    { backgroundColor: colorItem.dominant_hex },
+                  ]}
+                />
+                <Text style={styles.colorSwatchLabel}>
+                  {colorItem.color_name || colorItem.dominant_hex}
+                  {colorItem.source === 'raw_image_fallback' ? ' (raw)' : ''}
+                </Text>
+              </View>
+            ))}
+          </View>
+          {colorAnalysis.warnings.map((warning) => (
+            <Text key={warning} style={styles.compatibilityWarningText}>
+              • {warning}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+
+      <View
+        style={[
+          styles.compatibilitySection,
+          structural || colorAnalysis
+            ? styles.compatibilitySectionDivider
+            : undefined,
+        ]}
+      >
+        <View style={styles.compatibilityBadgeRow}>
+          <Text style={styles.compatibilitySectionTitle}>
+            ESTIMATED ML PREDICTION
+          </Text>
+          <View
+            style={[
+              styles.compatibilityBadge,
+              display.showCompatibleBadge
+                ? styles.compatibilityBadgePass
+                : styles.compatibilityBadgeFail,
+            ]}
+          >
+            <Text
+              style={[
+                styles.compatibilityBadgeText,
+                display.showCompatibleBadge
+                  ? styles.compatibilityBadgePassText
+                  : styles.compatibilityBadgeFailText,
+              ]}
+            >
+              {display.finalLabel} · Class {display.rawModelClass}
+            </Text>
+          </View>
+        </View>
+
+        {display.showNumericalScore && display.displayScoreText !== null ? (
+          <View style={styles.compatibilityScoreRow}>
+            <Text style={styles.compatibilityScoreLabel}>
+              ESTIMATED ML SCORE
+            </Text>
+            <Text style={styles.compatibilityScoreValue}>
+              {display.displayScoreText}{' '}
+              <Text style={styles.compatibilityScoreScale}>/ 1.00</Text>
+            </Text>
+          </View>
+        ) : null}
+
+        {display.showProgressBar ? (
+          <View style={styles.compatibilityBarTrack}>
+            <View
+              style={[
+                styles.compatibilityBarFill,
+                {
+                  backgroundColor: display.showCompatibleBadge
+                    ? authPalette.success
+                    : authPalette.rose,
+                  width: `${barPercent}%`,
+                },
+              ]}
+            />
+          </View>
+        ) : null}
+
+        <Text style={styles.compatibilityDisclaimer}>
+          This score (0.00–1.00) is an estimated ML prediction for class 1, not
+          a guaranteed stylishness percentage.
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 function ActionButton({
   label,
   onPress,
   loading = false,
+  disabled = false,
   secondary = false,
 }: {
   label: string;
   onPress: () => void;
   loading?: boolean;
+  disabled?: boolean;
   secondary?: boolean;
 }) {
+  const isDisabled = disabled || loading;
+
   return (
     <Pressable
       accessibilityRole="button"
-      disabled={loading}
+      accessibilityState={{ disabled: isDisabled }}
+      disabled={isDisabled}
       onPress={onPress}
       style={[
         styles.actionButton,
         secondary && styles.actionButtonSecondary,
-        loading && styles.actionButtonDisabled,
+        isDisabled && styles.actionButtonDisabled,
       ]}
     >
       {loading ? (
-        <ActivityIndicator color="#FFFFFF" />
+        <ActivityIndicator
+          color={secondary ? authPalette.charcoal : '#FFFFFF'}
+        />
       ) : (
         <Text
           style={[
@@ -963,6 +1394,228 @@ const styles = StyleSheet.create({
   dismissSuggestionText: {
     color: authPalette.muted,
     fontSize: 20,
+  },
+  compatibilityCard: {
+    backgroundColor: '#FFFFFF',
+    borderColor: authPalette.border,
+    borderRadius: 16,
+    borderWidth: 1,
+    marginTop: 20,
+    padding: 16,
+  },
+  compatibilityEyebrow: {
+    color: authPalette.rose,
+    fontSize: 9,
+    fontWeight: '600',
+    letterSpacing: 1.5,
+    marginBottom: 4,
+  },
+  compatibilityErrorWrap: {
+    marginTop: 12,
+  },
+  compatibilityLoadingBox: {
+    alignItems: 'center',
+    backgroundColor: '#FAF7F2',
+    borderColor: authPalette.border,
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 14,
+    padding: 12,
+  },
+  compatibilityLoadingTextWrap: {
+    flex: 1,
+    gap: 3,
+  },
+  compatibilityLoadingTitle: {
+    color: authPalette.charcoal,
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  compatibilityLoadingHint: {
+    color: authPalette.muted,
+    fontSize: 11,
+    lineHeight: 16,
+  },
+  compatibilityResultBox: {
+    backgroundColor: '#FAF7F2',
+    borderColor: authPalette.border,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginTop: 14,
+    padding: 14,
+  },
+  invalidAssessmentBanner: {
+    backgroundColor: '#FDF6F5',
+    borderColor: '#E5C5C1',
+    borderRadius: 10,
+    borderWidth: 1,
+    gap: 6,
+    padding: 12,
+  },
+  invalidAssessmentEyebrow: {
+    color: authPalette.error,
+    fontSize: 9,
+    fontWeight: '600',
+    letterSpacing: 1.2,
+  },
+  invalidAssessmentTitle: {
+    color: authPalette.error,
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  rawMlTransparencyBox: {
+    backgroundColor: '#F3EEE8',
+    borderColor: authPalette.border,
+    borderRadius: 10,
+    borderWidth: 1,
+    gap: 4,
+    marginTop: 14,
+    padding: 11,
+  },
+  rawMlTransparencyTitle: {
+    color: authPalette.muted,
+    fontSize: 10,
+    fontWeight: '600',
+    letterSpacing: 0.4,
+  },
+  rawMlTransparencyText: {
+    color: authPalette.muted,
+    fontSize: 11,
+    lineHeight: 16,
+  },
+  compatibilitySection: {
+    gap: 6,
+  },
+  compatibilitySectionDivider: {
+    borderTopColor: authPalette.border,
+    borderTopWidth: 1,
+    marginTop: 12,
+    paddingTop: 12,
+  },
+  compatibilitySectionTitle: {
+    color: authPalette.muted,
+    fontSize: 9,
+    fontWeight: '600',
+    letterSpacing: 1.2,
+  },
+  compatibilityIssueText: {
+    color: authPalette.error,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  compatibilityWarningText: {
+    color: authPalette.muted,
+    fontSize: 11,
+    lineHeight: 16,
+  },
+  compatibilityColorSummary: {
+    color: authPalette.muted,
+    fontSize: 12,
+  },
+  compatibilityColorSummaryValue: {
+    color: authPalette.charcoal,
+    fontWeight: '600',
+  },
+  colorSwatchRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 2,
+  },
+  colorSwatchPill: {
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderColor: authPalette.border,
+    borderRadius: 999,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+  },
+  colorSwatchDot: {
+    borderColor: authPalette.border,
+    borderRadius: 6,
+    borderWidth: 1,
+    height: 12,
+    width: 12,
+  },
+  colorSwatchLabel: {
+    color: authPalette.charcoal,
+    fontSize: 11,
+  },
+  compatibilityBadgeRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  compatibilityBadge: {
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+  },
+  compatibilityBadgePass: {
+    backgroundColor: '#EAF0E8',
+  },
+  compatibilityBadgeFail: {
+    backgroundColor: '#F6E8E6',
+  },
+  compatibilityBadgeText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  compatibilityBadgePassText: {
+    color: authPalette.success,
+  },
+  compatibilityBadgeFailText: {
+    color: authPalette.error,
+  },
+  compatibilityClassText: {
+    color: authPalette.muted,
+    fontSize: 11,
+    fontWeight: '600',
+    letterSpacing: 0.6,
+  },
+  compatibilityScoreRow: {
+    alignItems: 'baseline',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 12,
+  },
+  compatibilityScoreLabel: {
+    color: authPalette.muted,
+    fontSize: 10,
+    letterSpacing: 1.2,
+  },
+  compatibilityScoreValue: {
+    color: authPalette.charcoal,
+    fontSize: 22,
+    fontWeight: '600',
+  },
+  compatibilityScoreScale: {
+    color: authPalette.muted,
+    fontSize: 12,
+    fontWeight: '400',
+  },
+  compatibilityBarTrack: {
+    backgroundColor: authPalette.border,
+    borderRadius: 999,
+    height: 7,
+    marginTop: 8,
+    overflow: 'hidden',
+    width: '100%',
+  },
+  compatibilityBarFill: {
+    borderRadius: 999,
+    height: '100%',
+  },
+  compatibilityDisclaimer: {
+    color: authPalette.muted,
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 10,
   },
   formCard: {
     backgroundColor: '#FFFFFF',

@@ -179,9 +179,6 @@ export default function WardrobeScreen() {
           setToken(wardrobe.token);
           setCategories(wardrobe.categories);
           setItems(wardrobe.items);
-          setCategoryId(
-            (current) => current ?? wardrobe.categories[0]?.CategoryId ?? null
-          );
           setError('');
         }
       })
@@ -302,9 +299,6 @@ export default function WardrobeScreen() {
         setToken(wardrobe.token);
         setCategories(wardrobe.categories);
         setItems(wardrobe.items);
-        setCategoryId(
-          (current) => current ?? wardrobe.categories[0]?.CategoryId ?? null
-        );
       }
     } catch (requestError) {
       setError(getApiErrorMessage(requestError));
@@ -363,6 +357,7 @@ export default function WardrobeScreen() {
   }
 
   function resetForm(): void {
+    setCategoryId(null);
     setItemName('');
     setColor('');
     setStyle('');
@@ -833,7 +828,12 @@ export default function WardrobeScreen() {
 
             <View style={styles.formCard}>
               <Text style={styles.sectionTitle}>Add to your wardrobe</Text>
-              <Text style={styles.fieldLabel}>CATEGORY</Text>
+              <Text style={styles.fieldLabel}>CATEGORY · REQUIRED</Text>
+              {categoryId === null ? (
+                <Text style={styles.categoryPrompt}>
+                  Select a category for this item before saving.
+                </Text>
+              ) : null}
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -846,7 +846,12 @@ export default function WardrobeScreen() {
                       selected: categoryId === category.CategoryId,
                     }}
                     key={category.CategoryId}
-                    onPress={() => setCategoryId(category.CategoryId)}
+                    onPress={() => {
+                      setCategoryId(category.CategoryId);
+                      if (error === 'Choose a clothing category.') {
+                        setError('');
+                      }
+                    }}
                     style={[
                       styles.categoryButton,
                       categoryId === category.CategoryId &&
@@ -1671,6 +1676,11 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     marginTop: 32,
     padding: 20,
+  },
+  categoryPrompt: {
+    color: authPalette.muted,
+    fontSize: 12,
+    marginTop: 6,
   },
   editModalBackdrop: {
     backgroundColor: 'rgba(41, 39, 37, 0.48)',

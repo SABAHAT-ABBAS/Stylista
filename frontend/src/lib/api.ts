@@ -75,6 +75,56 @@ export interface OutfitPayload {
   item_ids: number[];
 }
 
+export interface OutfitCompatibilityPayload {
+  item_ids: number[];
+}
+
+export interface OutfitStructuralValidation {
+  is_valid: boolean;
+  issues: string[];
+  warnings: string[];
+  resolved_categories: string[];
+}
+
+export interface OutfitColorItemAnalysis {
+  item_id?: number | null;
+  dominant_hex: string;
+  color_name?: string | null;
+  source: 'foreground_mask' | 'raw_image_fallback';
+  warning?: string | null;
+}
+
+export interface OutfitColorAnalysis {
+  foreground_extraction_status: 'complete' | 'partial' | 'fallback';
+  mean_compatibility_score: number | null;
+  mean_color_distance: number | null;
+  items: OutfitColorItemAnalysis[];
+  warnings: string[];
+}
+
+export interface OutfitModelPrediction {
+  compatibility_class: number;
+  raw_compatibility_probability: number;
+  note: string;
+}
+
+export interface OutfitFinalAssessment {
+  status: 'invalid_structure' | 'compatible' | 'not_compatible';
+  is_compatible: boolean;
+  label: string;
+  summary: string;
+  gated_by_structure: boolean;
+}
+
+export interface OutfitCompatibilityResponse {
+  compatibility_class: number;
+  score: number;
+  final_assessment?: OutfitFinalAssessment | null;
+  structural_validation?: OutfitStructuralValidation | null;
+  color_analysis?: OutfitColorAnalysis | null;
+  model_prediction?: OutfitModelPrediction | null;
+}
+
 export interface ClothingItemPayload {
   categoryId: number;
   itemName: string;
@@ -410,6 +460,17 @@ export function updateOutfitFavorite(
   return request<Outfit>(`/outfits/${outfitId}/favorite`, {
     method: 'PATCH',
     body: { is_favorite: isFavorite },
+    token,
+  });
+}
+
+export function checkOutfitCompatibility(
+  token: string,
+  payload: OutfitCompatibilityPayload
+): Promise<OutfitCompatibilityResponse> {
+  return request<OutfitCompatibilityResponse>('/outfits/compatibility', {
+    method: 'POST',
+    body: payload,
     token,
   });
 }

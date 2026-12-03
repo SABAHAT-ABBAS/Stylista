@@ -18,7 +18,9 @@ function isDress(item: ClothingItem): boolean {
   const description = itemDescription(item);
   return (
     !description.includes('dupatta') &&
-    (description.includes('dress') || description.includes('traditional'))
+    (description.includes('dress') ||
+      description.includes('traditional') ||
+      description.includes('shalwar kameez'))
   );
 }
 
@@ -29,12 +31,21 @@ function isOuterwear(item: ClothingItem): boolean {
 
 function isTop(item: ClothingItem): boolean {
   const description = itemDescription(item);
-  return description.includes('top') || isOuterwear(item);
+  return (
+    description.includes('top') ||
+    description.includes('kurti') ||
+    description.includes('kameez') ||
+    isOuterwear(item)
+  );
 }
 
 function isBottom(item: ClothingItem): boolean {
   const description = itemDescription(item);
-  return description.includes('bottom') || description.includes('trouser');
+  return (
+    description.includes('bottom') ||
+    description.includes('trouser') ||
+    description.includes('shalwar')
+  );
 }
 
 function isShoe(item: ClothingItem): boolean {

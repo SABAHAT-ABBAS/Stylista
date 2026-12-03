@@ -1,20 +1,29 @@
 
+import os
+
+from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import declarative_base
-
-Base = declarative_base()
 from sqlalchemy.engine import URL
 
+load_dotenv()
+
+Base = declarative_base()
+
 # SQL Server connection configuration
+DB_HOST = os.getenv("DB_HOST", r"HP-ELITEBOOK\SQLEXPRESS")
+DB_NAME = os.getenv("DB_NAME", "StylistaDB")
+DB_DRIVER = os.getenv("DB_DRIVER", "ODBC Driver 17 for SQL Server")
+
 connection_url = URL.create(
     "mssql+pyodbc",
-    host=r"HP-ELITEBOOK\SQLEXPRESS",
-    database="StylistaDB",
+    host=DB_HOST,
+    database=DB_NAME,
     query={
-        "driver": "ODBC Driver 17 for SQL Server",
+        "driver": DB_DRIVER,
         "Trusted_Connection": "yes",
-        "TrustServerCertificate": "yes"
-    }
+        "TrustServerCertificate": "yes",
+    },
 )
 
 # Create database engine

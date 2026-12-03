@@ -42,3 +42,19 @@ backend/ml/features/*.csv
 backend/ml/features/*/
 !backend/ml/features/*/*.py
 backend/ml/preprocessing/test_colors.png
+
+# Python 3.12 virtual environment
+
+# Python 3.12 environment
+
+# Generated evaluation data and temporary files
+backend/ml/evaluation/**/benchmark_500_per_item.csv
+backend/ml/evaluation/**/color_features.csv
+backend/ml/evaluation/**/*.log
+backend/ml/evaluation/**/__pycache__/
+
+# Android build artifacts
+frontend/builds/*.apk
+
+# Python virtual environment
+backend/.venv312/

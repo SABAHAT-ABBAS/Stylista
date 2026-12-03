@@ -1,0 +1,374 @@
+{
+  "version": "color_full_v3_gpu",
+  "extraction_model": "rembg_u2netp",
+  "post_process_mask": true,
+  "run_mode": "gpu_benchmark_500",
+  "gpu_verification": {
+    "onnxruntime_version": "1.32.0",
+    "available_providers": [
+      "TensorrtExecutionProvider",
+      "CUDAExecutionProvider",
+      "CPUExecutionProvider"
+    ],
+    "requested_providers": [
+      "CUDAExecutionProvider",
+      "CPUExecutionProvider"
+    ],
+    "active_session_providers": [
+      "CUDAExecutionProvider",
+      "CPUExecutionProvider"
+    ],
+    "cuda_provider_active": true,
+    "preloaded_cuda_libs_count": 12,
+    "preloaded_sample": [
+      "ort.preload_dlls()",
+      "libcudart.so.13",
+      "libcudart.so.12",
+      "libcublasLt.so.13",
+      "libcublasLt.so.12",
+      "libcublas.so.13",
+      "libcublas.so.12",
+      "libcufft.so.12",
+      "libcufft.so.11",
+      "libcudnn.so.9"
+    ],
+    "nvidia_smi_before_warmup": {
+      "gpu_name": "Tesla T4",
+      "driver_version": "580.178.04",
+      "vram_total_mb": 15360.0,
+      "vram_used_mb": 125.0,
+      "gpu_util_pct": 4.0,
+      "mem_util_pct": 0.0
+    },
+    "warmup_seconds": 1.571,
+    "nvidia_smi_after_warmup": {
+      "gpu_name": "Tesla T4",
+      "driver_version": "580.178.04",
+      "vram_total_mb": 15360.0,
+      "vram_used_mb": 647.0,
+      "gpu_util_pct": 57.0,
+      "mem_util_pct": 8.0
+    }
+  },
+  "gpu_telemetry": {
+    "sample_count": 122,
+    "gpu_util_pct": {
+      "mean": 31.68,
+      "median": 34.0,
+      "p95": 40.95,
+      "max": 47.0
+    },
+    "mem_controller_util_pct": {
+      "mean": 6.65,
+      "max": 9.0
+    },
+    "vram_used_mb": {
+      "min": 647.0,
+      "mean": 647.0,
+      "peak": 647.0
+    }
+  },
+  "dataset_coverage_check": {
+    "total_required_derived_v3_ids": 136256,
+    "seed_cpu_pilot_ids_skipped": 5000,
+    "remaining_ids_after_skip": 131256,
+    "target_scope_checked": 500,
+    "missing_images_on_disk_in_target": 0,
+    "missing_images_sample": []
+  },
+  "this_run_stats": {
+    "post_workers": 4,
+    "checkpoint_interval": 100,
+    "pending_at_start": 500,
+    "processed_this_run": 500,
+    "foreground_success_this_run": 500,
+    "raw_fallback_this_run": 0,
+    "hard_failure_this_run": 0,
+    "checkpoints_written_this_run": 5,
+    "elapsed_seconds": 66.75,
+    "wall_throughput_images_per_sec": 7.491,
+    "effective_wall_ms_per_image": 133.5,
+    "host_peak_rss_mb": 1472.87,
+    "projected_full_131256_minutes": 292.04,
+    "projected_full_131256_hours": 4.87
+  },
+  "parity_check_cpu_vs_gpu": {
+    "items_checked": 20,
+    "exact_color_1_name_match_count": 20,
+    "exact_color_1_name_match_rate": 1.0,
+    "mean_delta_e_cie76": 0.0,
+    "max_delta_e_cie76": 0.0,
+    "mean_fg_ratio_abs_diff": 0.0,
+    "max_fg_ratio_abs_diff": 0.0,
+    "samples": [
+      {
+        "item_id": "33960",
+        "cpu_hex": "#FBF3E5",
+        "gpu_hex": "#FBF3E5",
+        "cpu_name": "White",
+        "gpu_name": "White",
+        "exact_name_match": true,
+        "delta_e_cie76": 0.0,
+        "cpu_fg_ratio": 0.1503,
+        "gpu_fg_ratio": 0.1503,
+        "fg_ratio_abs_diff": 0.0
+      },
+      {
+        "item_id": "40066",
+        "cpu_hex": "#FCFCFA",
+        "gpu_hex": "#FCFCFA",
+        "cpu_name": "White",
+        "gpu_name": "White",
+        "exact_name_match": true,
+        "delta_e_cie76": 0.0,
+        "cpu_fg_ratio": 0.2534,
+        "gpu_fg_ratio": 0.2534,
+        "fg_ratio_abs_diff": 0.0
+      },
+      {
+        "item_id": "47609",
+        "cpu_hex": "#131116",
+        "gpu_hex": "#131116",
+        "cpu_name": "Black",
+        "gpu_name": "Black",
+        "exact_name_match": true,
+        "delta_e_cie76": 0.0,
+        "cpu_fg_ratio": 0.468,
+        "gpu_fg_ratio": 0.468,
+        "fg_ratio_abs_diff": 0.0
+      },
+      {
+        "item_id": "61946",
+        "cpu_hex": "#7B7B82",
+        "gpu_hex": "#7B7B82",
+        "cpu_name": "Gray",
+        "gpu_name": "Gray",
+        "exact_name_match": true,
+        "delta_e_cie76": 0.0,
+        "cpu_fg_ratio": 0.3637,
+        "gpu_fg_ratio": 0.3637,
+        "fg_ratio_abs_diff": 0.0
+      },
+      {
+        "item_id": "69316",
+        "cpu_hex": "#EBEBEA",
+        "gpu_hex": "#EBEBEA",
+        "cpu_name": "White",
+        "gpu_name": "White",
+        "exact_name_match": true,
+        "delta_e_cie76": 0.0,
+        "cpu_fg_ratio": 0.2526,
+        "gpu_fg_ratio": 0.2526,
+        "fg_ratio_abs_diff": 0.0
+      },
+      {
+        "item_id": "85258",
+        "cpu_hex": "#C49D93",
+        "gpu_hex": "#C49D93",
+        "cpu_name": "Red",
+        "gpu_name": "Red",
+        "exact_name_match": true,
+        "delta_e_cie76": 0.0,
+        "cpu_fg_ratio": 0.3998,
+        "gpu_fg_ratio": 0.3998,
+        "fg_ratio_abs_diff": 0.0
+      },
+      {
+        "item_id": "106678",
+        "cpu_hex": "#1A1A1A",
+        "gpu_hex": "#1A1A1A",
+        "cpu_name": "Black",
+        "gpu_name": "Black",
+        "exact_name_match": true,
+        "delta_e_cie76": 0.0,
+        "cpu_fg_ratio": 0.3559,
+        "gpu_fg_ratio": 0.3559,
+        "fg_ratio_abs_diff": 0.0
+      },
+      {
+        "item_id": "112020",
+        "cpu_hex": "#E9CF86",
+        "gpu_hex": "#E9CF86",
+        "cpu_name": "Yellow",
+        "gpu_name": "Yellow",
+        "exact_name_match": true,
+        "delta_e_cie76": 0.0,
+        "cpu_fg_ratio": 0.5019,
+        "gpu_fg_ratio": 0.5019,
+        "fg_ratio_abs_diff": 0.0
+      },
+      {
+        "item_id": "115691",
+        "cpu_hex": "#B6B7B2",
+        "gpu_hex": "#B6B7B2",
+        "cpu_name": "Gray",
+        "gpu_name": "Gray",
+        "exact_name_match": true,
+        "delta_e_cie76": 0.0,
+        "cpu_fg_ratio": 0.5651,
+        "gpu_fg_ratio": 0.5651,
+        "fg_ratio_abs_diff": 0.0
+      },
+      {
+        "item_id": "126360",
+        "cpu_hex": "#D4CAB6",
+        "gpu_hex": "#D4CAB6",
+        "cpu_name": "Yellow",
+        "gpu_name": "Yellow",
+        "exact_name_match": true,
+        "delta_e_cie76": 0.0,
+        "cpu_fg_ratio": 0.3059,
+        "gpu_fg_ratio": 0.3059,
+        "fg_ratio_abs_diff": 0.0
+      },
+      {
+        "item_id": "147056",
+        "cpu_hex": "#9D8457",
+        "gpu_hex": "#9D8457",
+        "cpu_name": "Yellow",
+        "gpu_name": "Yellow",
+        "exact_name_match": true,
+        "delta_e_cie76": 0.0,
+        "cpu_fg_ratio": 0.5346,
+        "gpu_fg_ratio": 0.5346,
+        "fg_ratio_abs_diff": 0.0
+      },
+      {
+        "item_id": "154240",
+        "cpu_hex": "#ACA396",
+        "gpu_hex": "#ACA396",
+        "cpu_name": "Yellow",
+        "gpu_name": "Yellow",
+        "exact_name_match": true,
+        "delta_e_cie76": 0.0,
+        "cpu_fg_ratio": 0.3217,
+        "gpu_fg_ratio": 0.3217,
+        "fg_ratio_abs_diff": 0.0
+      },
+      {
+        "item_id": "156963",
+        "cpu_hex": "#3A3A3A",
+        "gpu_hex": "#3A3A3A",
+        "cpu_name": "Dark Gray",
+        "gpu_name": "Dark Gray",
+        "exact_name_match": true,
+        "delta_e_cie76": 0.0,
+        "cpu_fg_ratio": 0.2553,
+        "gpu_fg_ratio": 0.2553,
+        "fg_ratio_abs_diff": 0.0
+      },
+      {
+        "item_id": "199140",
+        "cpu_hex": "#050504",
+        "gpu_hex": "#050504",
+        "cpu_name": "Black",
+        "gpu_name": "Black",
+        "exact_name_match": true,
+        "delta_e_cie76": 0.0,
+        "cpu_fg_ratio": 0.5511,
+        "gpu_fg_ratio": 0.5511,
+        "fg_ratio_abs_diff": 0.0
+      },
+      {
+        "item_id": "215347",
+        "cpu_hex": "#1F1F1C",
+        "gpu_hex": "#1F1F1C",
+        "cpu_name": "Black",
+        "gpu_name": "Black",
+        "exact_name_match": true,
+        "delta_e_cie76": 0.0,
+        "cpu_fg_ratio": 0.4241,
+        "gpu_fg_ratio": 0.4241,
+        "fg_ratio_abs_diff": 0.0
+      },
+      {
+        "item_id": "245328",
+        "cpu_hex": "#220F0E",
+        "gpu_hex": "#220F0E",
+        "cpu_name": "Black",
+        "gpu_name": "Black",
+        "exact_name_match": true,
+        "delta_e_cie76": 0.0,
+        "cpu_fg_ratio": 0.6,
+        "gpu_fg_ratio": 0.6,
+        "fg_ratio_abs_diff": 0.0
+      },
+      {
+        "item_id": "300412",
+        "cpu_hex": "#2D2A3E",
+        "gpu_hex": "#2D2A3E",
+        "cpu_name": "Blue",
+        "gpu_name": "Blue",
+        "exact_name_match": true,
+        "delta_e_cie76": 0.0,
+        "cpu_fg_ratio": 0.2819,
+        "gpu_fg_ratio": 0.2819,
+        "fg_ratio_abs_diff": 0.0
+      },
+      {
+        "item_id": "319082",
+        "cpu_hex": "#3E2B22",
+        "gpu_hex": "#3E2B22",
+        "cpu_name": "Orange",
+        "gpu_name": "Orange",
+        "exact_name_match": true,
+        "delta_e_cie76": 0.0,
+        "cpu_fg_ratio": 0.4747,
+        "gpu_fg_ratio": 0.4747,
+        "fg_ratio_abs_diff": 0.0
+      },
+      {
+        "item_id": "330143",
+        "cpu_hex": "#847473",
+        "gpu_hex": "#847473",
+        "cpu_name": "Red",
+        "gpu_name": "Red",
+        "exact_name_match": true,
+        "delta_e_cie76": 0.0,
+        "cpu_fg_ratio": 0.2658,
+        "gpu_fg_ratio": 0.2658,
+        "fg_ratio_abs_diff": 0.0
+      },
+      {
+        "item_id": "337116",
+        "cpu_hex": "#3E3A43",
+        "gpu_hex": "#3E3A43",
+        "cpu_name": "Purple",
+        "gpu_name": "Purple",
+        "exact_name_match": true,
+        "delta_e_cie76": 0.0,
+        "cpu_fg_ratio": 0.1397,
+        "gpu_fg_ratio": 0.1397,
+        "fg_ratio_abs_diff": 0.0
+      }
+    ]
+  },
+  "output_disk_audit": {
+    "schema_column_count": 37,
+    "schema_exact_match_cpu_pilot": true,
+    "total_rows_on_disk": 500,
+    "unique_item_ids_on_disk": 500,
+    "duplicate_item_count": 0,
+    "overlap_with_5000_cpu_pilot_ids": 0,
+    "expected_target_count": 500,
+    "missing_from_target_count": 0,
+    "missing_sample": [],
+    "combined_completed_with_seed": 5500,
+    "remaining_in_full_derived_v3": 130756,
+    "source_breakdown": {
+      "rembg_u2netp": 500
+    },
+    "foreground_segmented_success_count": 500,
+    "foreground_segmented_success_rate": 1.0,
+    "raw_fallback_count": 0,
+    "raw_fallback_rate": 0.0,
+    "near_white_flag_count": 78,
+    "near_white_flag_rate": 0.156,
+    "mean_fg_ratio_on_segmented": 0.4138,
+    "per_item_extraction_ms": {
+      "mean": 167.8,
+      "median": 161.19,
+      "p95": 211.13
+    }
+  }
+}

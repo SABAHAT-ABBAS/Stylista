@@ -1,0 +1,22 @@
+{
+  "raw": {
+    "method": "raw",
+    "rss_mb": 143.0,
+    "peak_rss_mb": 143.0
+  },
+  "rembg_u2net": {
+    "method": "rembg_u2net",
+    "rss_mb": 1050.6,
+    "peak_rss_mb": 1058.4
+  },
+  "rembg_u2netp": {
+    "method": "rembg_u2netp",
+    "rss_mb": 725.3,
+    "peak_rss_mb": 731.1
+  },
+  "border_white_fallback": {
+    "method": "border_white_fallback",
+    "rss_mb": 526.3,
+    "peak_rss_mb": 528.4
+  }
+}

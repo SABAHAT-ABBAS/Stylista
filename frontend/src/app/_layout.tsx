@@ -4,15 +4,16 @@ import { useColorScheme } from 'react-native';
 import { useEffect, useState } from 'react';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import { getCurrentUser } from '@/lib/api';
+import { ApiError, getCurrentUser } from '@/lib/api';
 import { clearAuthToken, getAuthToken } from '@/lib/auth-storage';
 
-SplashScreen.preventAutoHideAsync();
+void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
 
   const [sessionChecked, setSessionChecked] = useState(false);
+  const [hasValidSession, setHasValidSession] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -24,11 +25,13 @@ export default function RootLayout() {
         if (token) {
           await getCurrentUser(token);
           if (active) {
-            router.replace('/wardrobe');
+            setHasValidSession(true);
           }
         }
-      } catch {
-        await clearAuthToken();
+      } catch (sessionError) {
+        if (sessionError instanceof ApiError && sessionError.status === 401) {
+          await clearAuthToken().catch(() => undefined);
+        }
       } finally {
         if (active) {
           setSessionChecked(true);
@@ -44,10 +47,15 @@ export default function RootLayout() {
   }, []);
 
   useEffect(() => {
-    if (sessionChecked) {
-      void SplashScreen.hideAsync();
+    if (!sessionChecked) {
+      return;
     }
-  }, [sessionChecked]);
+
+    void SplashScreen.hideAsync().catch(() => undefined);
+    if (hasValidSession) {
+      router.replace('/wardrobe');
+    }
+  }, [hasValidSession, sessionChecked]);
 
   if (!sessionChecked) {
     return <AnimatedSplashOverlay />;

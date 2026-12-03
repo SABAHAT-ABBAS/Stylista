@@ -1,0 +1,494 @@
+{
+  "benchmark_config": {
+    "target_item_count": 500,
+    "actual_item_count": 500,
+    "unique_item_count": 500,
+    "random_seed": 42,
+    "full_dataset_image_count": 152785,
+    "border_white_thresholds": {
+      "sat_max": 15.0,
+      "val_min": 88.0,
+      "border_fraction_min": 0.8,
+      "fg_ratio_min": 0.05,
+      "fg_ratio_max": 0.98
+    },
+    "contamination_thresholds": {
+      "sat_max": 15.0,
+      "val_min": 85.0
+    },
+    "session_load_seconds": {
+      "u2netp": 0.134,
+      "u2net": 0.82
+    },
+    "memory_snapshots_mb": {
+      "baseline": {
+        "rss_mb": -1.0,
+        "peak_rss_mb": -1.0
+      },
+      "after_u2netp_load": {
+        "rss_mb": -1.0,
+        "peak_rss_mb": -1.0
+      },
+      "after_u2net_load": {
+        "rss_mb": -1.0,
+        "peak_rss_mb": -1.0
+      }
+    },
+    "total_script_elapsed_seconds": 1144.71
+  },
+  "sample_stratification": {
+    "category_distribution": {
+      "accessories": 8,
+      "all-body": 67,
+      "bags": 84,
+      "bottoms": 55,
+      "hats": 5,
+      "jewellery": 52,
+      "outerwear": 25,
+      "scarves": 7,
+      "shoes": 127,
+      "sunglasses": 11,
+      "tops": 59
+    },
+    "covered_structurally_valid_outfits_count": 151,
+    "covered_outfits_label_distribution": {
+      "1": 77,
+      "0": 74
+    },
+    "covered_outfits_length_distribution": {
+      "2": 44,
+      "3": 67,
+      "4": 7,
+      "5": 18,
+      "6": 9,
+      "7": 5,
+      "9": 1
+    }
+  },
+  "methods": {
+    "raw": {
+      "items_evaluated": 500,
+      "foreground_success_count": 0,
+      "foreground_success_rate": 0.0,
+      "segmentation_failed_count": 0,
+      "fallback_used_count": 0,
+      "source_breakdown": {
+        "raw_image": 500
+      },
+      "fallback_reason_breakdown": {},
+      "fg_ratio_stats": null,
+      "near_white_contamination_count": 472,
+      "near_white_contamination_rate": 0.944,
+      "white_name_count": 467,
+      "white_name_rate": 0.934,
+      "mean_color_1_pct": 60.08,
+      "hex_changed_vs_raw_rate": 0.0,
+      "name_changed_vs_raw_rate": 0.0,
+      "agreement_vs_u2net_reference": {
+        "reference_valid_items": 500,
+        "exact_color_name_match_rate": 0.194,
+        "coarse_color_family_match_rate": 0.198,
+        "in_u2net_top2_name_rate": 0.24,
+        "mean_rgb_distance": 201.312,
+        "median_rgb_distance": 190.708,
+        "mean_delta_e_cie76": 49.371,
+        "median_delta_e_cie76": 50.172
+      },
+      "runtime_and_memory": {
+        "total_seconds_500": 53.018,
+        "mean_ms_per_image": 105.99,
+        "median_ms_per_image": 105.351,
+        "p95_ms_per_image": 139.784,
+        "projected_full_152785_hours_1cpu": 4.5,
+        "projected_full_152785_hours_4workers": 1.41,
+        "mem_before_mb": {
+          "rss_mb": -1.0,
+          "peak_rss_mb": -1.0
+        },
+        "mem_after_mb": {
+          "rss_mb": -1.0,
+          "peak_rss_mb": -1.0
+        }
+      },
+      "predictive_signal_valid_outfits_all": {
+        "outfit_count": 151,
+        "positives": 77,
+        "negatives": 74,
+        "total_item_pairs": 743,
+        "both_near_white_pair_rate": 0.877524,
+        "color_compatibility_mean": {
+          "roc_auc": 0.563531,
+          "pos_mean": 91.490602,
+          "neg_mean": 91.235128,
+          "pos_minus_neg": 0.255473,
+          "pos_std": 2.963255,
+          "neg_std": 3.322077,
+          "cohen_d": 0.080712
+        },
+        "color_distance_mean": {
+          "roc_auc": 0.462618,
+          "pos_mean": 0.081675,
+          "neg_mean": 0.079134,
+          "pos_minus_neg": 0.002541,
+          "pos_std": 0.200847,
+          "neg_std": 0.171888,
+          "cohen_d": 0.013483
+        }
+      },
+      "predictive_signal_valid_outfits_2_3_items": {
+        "outfit_count": 111,
+        "positives": 56,
+        "negatives": 55,
+        "total_item_pairs": 245,
+        "both_near_white_pair_rate": 0.922449,
+        "color_compatibility_mean": {
+          "roc_auc": 0.520779,
+          "pos_mean": 91.385833,
+          "neg_mean": 91.528909,
+          "pos_minus_neg": -0.143076,
+          "pos_std": 3.283653,
+          "neg_std": 3.56487,
+          "cohen_d": -0.041385
+        },
+        "color_distance_mean": {
+          "roc_auc": 0.490909,
+          "pos_mean": 0.089718,
+          "neg_mean": 0.050852,
+          "pos_minus_neg": 0.038866,
+          "pos_std": 0.218968,
+          "neg_std": 0.166529,
+          "cohen_d": 0.197754
+        }
+      }
+    },
+    "rembg_u2net": {
+      "items_evaluated": 500,
+      "foreground_success_count": 500,
+      "foreground_success_rate": 1.0,
+      "segmentation_failed_count": 0,
+      "fallback_used_count": 0,
+      "source_breakdown": {
+        "rembg_u2net": 500
+      },
+      "fallback_reason_breakdown": {},
+      "fg_ratio_stats": {
+        "mean": 0.3913,
+        "p10": 0.2012,
+        "median": 0.3823,
+        "p90": 0.6156
+      },
+      "near_white_contamination_count": 101,
+      "near_white_contamination_rate": 0.202,
+      "white_name_count": 72,
+      "white_name_rate": 0.144,
+      "mean_color_1_pct": 41.86,
+      "hex_changed_vs_raw_rate": 0.992,
+      "name_changed_vs_raw_rate": 0.806,
+      "agreement_vs_u2net_reference": {
+        "reference_valid_items": 500,
+        "exact_color_name_match_rate": 1.0,
+        "coarse_color_family_match_rate": 1.0,
+        "in_u2net_top2_name_rate": 1.0,
+        "mean_rgb_distance": 0.0,
+        "median_rgb_distance": 0.0,
+        "mean_delta_e_cie76": 0.0,
+        "median_delta_e_cie76": 0.0
+      },
+      "runtime_and_memory": {
+        "total_seconds_500": 700.589,
+        "mean_ms_per_image": 1400.969,
+        "median_ms_per_image": 1242.6,
+        "p95_ms_per_image": 2226.868,
+        "projected_full_152785_hours_1cpu": 59.46,
+        "projected_full_152785_hours_4workers": 18.58,
+        "mem_before_mb": {
+          "rss_mb": -1.0,
+          "peak_rss_mb": -1.0
+        },
+        "mem_after_mb": {
+          "rss_mb": -1.0,
+          "peak_rss_mb": -1.0
+        }
+      },
+      "predictive_signal_valid_outfits_all": {
+        "outfit_count": 151,
+        "positives": 77,
+        "negatives": 74,
+        "total_item_pairs": 743,
+        "both_near_white_pair_rate": 0.041723,
+        "color_compatibility_mean": {
+          "roc_auc": 0.616181,
+          "pos_mean": 85.8031,
+          "neg_mean": 83.917731,
+          "pos_minus_neg": 1.885369,
+          "pos_std": 4.997032,
+          "neg_std": 4.950971,
+          "cohen_d": 0.376487
+        },
+        "color_distance_mean": {
+          "roc_auc": 0.425237,
+          "pos_mean": 0.326862,
+          "neg_mean": 0.385033,
+          "pos_minus_neg": -0.058171,
+          "pos_std": 0.18286,
+          "neg_std": 0.16768,
+          "cohen_d": -0.329095
+        }
+      },
+      "predictive_signal_valid_outfits_2_3_items": {
+        "outfit_count": 111,
+        "positives": 56,
+        "negatives": 55,
+        "total_item_pairs": 245,
+        "both_near_white_pair_rate": 0.04898,
+        "color_compatibility_mean": {
+          "roc_auc": 0.613312,
+          "pos_mean": 86.051131,
+          "neg_mean": 84.090545,
+          "pos_minus_neg": 1.960585,
+          "pos_std": 5.389286,
+          "neg_std": 5.440337,
+          "cohen_d": 0.358813
+        },
+        "color_distance_mean": {
+          "roc_auc": 0.402597,
+          "pos_mean": 0.310644,
+          "neg_mean": 0.380484,
+          "pos_minus_neg": -0.06984,
+          "pos_std": 0.202145,
+          "neg_std": 0.188602,
+          "cohen_d": -0.353913
+        }
+      }
+    },
+    "rembg_u2netp": {
+      "items_evaluated": 500,
+      "foreground_success_count": 499,
+      "foreground_success_rate": 0.998,
+      "segmentation_failed_count": 1,
+      "fallback_used_count": 1,
+      "source_breakdown": {
+        "rembg_u2netp": 499,
+        "rembg_u2netp_failed_raw_fallback": 1
+      },
+      "fallback_reason_breakdown": {},
+      "fg_ratio_stats": {
+        "mean": 0.3927,
+        "p10": 0.2013,
+        "median": 0.3807,
+        "p90": 0.6087
+      },
+      "near_white_contamination_count": 104,
+      "near_white_contamination_rate": 0.208,
+      "white_name_count": 76,
+      "white_name_rate": 0.152,
+      "mean_color_1_pct": 41.67,
+      "hex_changed_vs_raw_rate": 0.988,
+      "name_changed_vs_raw_rate": 0.798,
+      "agreement_vs_u2net_reference": {
+        "reference_valid_items": 500,
+        "exact_color_name_match_rate": 0.916,
+        "coarse_color_family_match_rate": 0.938,
+        "in_u2net_top2_name_rate": 0.966,
+        "mean_rgb_distance": 15.679,
+        "median_rgb_distance": 1.732,
+        "mean_delta_e_cie76": 4.311,
+        "median_delta_e_cie76": 0.686
+      },
+      "runtime_and_memory": {
+        "total_seconds_500": 292.971,
+        "mean_ms_per_image": 585.866,
+        "median_ms_per_image": 583.257,
+        "p95_ms_per_image": 673.144,
+        "projected_full_152785_hours_1cpu": 24.86,
+        "projected_full_152785_hours_4workers": 7.77,
+        "mem_before_mb": {
+          "rss_mb": -1.0,
+          "peak_rss_mb": -1.0
+        },
+        "mem_after_mb": {
+          "rss_mb": -1.0,
+          "peak_rss_mb": -1.0
+        }
+      },
+      "predictive_signal_valid_outfits_all": {
+        "outfit_count": 151,
+        "positives": 77,
+        "negatives": 74,
+        "total_item_pairs": 743,
+        "both_near_white_pair_rate": 0.039031,
+        "color_compatibility_mean": {
+          "roc_auc": 0.618112,
+          "pos_mean": 85.89758,
+          "neg_mean": 83.938258,
+          "pos_minus_neg": 1.959322,
+          "pos_std": 4.636542,
+          "neg_std": 4.844568,
+          "cohen_d": 0.410645
+        },
+        "color_distance_mean": {
+          "roc_auc": 0.392418,
+          "pos_mean": 0.318895,
+          "neg_mean": 0.396253,
+          "pos_minus_neg": -0.077358,
+          "pos_std": 0.180219,
+          "neg_std": 0.17146,
+          "cohen_d": -0.436662
+        }
+      },
+      "predictive_signal_valid_outfits_2_3_items": {
+        "outfit_count": 111,
+        "positives": 56,
+        "negatives": 55,
+        "total_item_pairs": 245,
+        "both_near_white_pair_rate": 0.044898,
+        "color_compatibility_mean": {
+          "roc_auc": 0.612662,
+          "pos_mean": 86.061905,
+          "neg_mean": 84.036788,
+          "pos_minus_neg": 2.025117,
+          "pos_std": 4.988371,
+          "neg_std": 5.319431,
+          "cohen_d": 0.389285
+        },
+        "color_distance_mean": {
+          "roc_auc": 0.374351,
+          "pos_mean": 0.303939,
+          "neg_mean": 0.393545,
+          "pos_minus_neg": -0.089606,
+          "pos_std": 0.196692,
+          "neg_std": 0.193617,
+          "cohen_d": -0.454951
+        }
+      }
+    },
+    "border_white_fallback": {
+      "items_evaluated": 500,
+      "foreground_success_count": 500,
+      "foreground_success_rate": 1.0,
+      "segmentation_failed_count": 0,
+      "fallback_used_count": 20,
+      "source_breakdown": {
+        "border_white_mask": 480,
+        "rembg_u2netp_fallback": 20
+      },
+      "fallback_reason_breakdown": {
+        "non_white_border:0.735": 1,
+        "fg_ratio_out_of_bounds:0.006": 1,
+        "fg_ratio_out_of_bounds:0.005": 1,
+        "fg_ratio_out_of_bounds:0.042": 1,
+        "non_white_border:0.621": 3,
+        "non_white_border:0.795": 1,
+        "fg_ratio_out_of_bounds:0.023": 1,
+        "non_white_border:0.156": 1,
+        "non_white_border:0.687": 1,
+        "fg_ratio_out_of_bounds:0.021": 1,
+        "non_white_border:0.598": 1,
+        "non_white_border:0.764": 1,
+        "non_white_border:0.683": 1,
+        "non_white_border:0.779": 1,
+        "non_white_border:0.411": 1,
+        "fg_ratio_out_of_bounds:0.046": 1,
+        "fg_ratio_out_of_bounds:0.018": 1,
+        "non_white_border:0.663": 1
+      },
+      "fg_ratio_stats": {
+        "mean": 0.3879,
+        "p10": 0.1846,
+        "median": 0.3866,
+        "p90": 0.612
+      },
+      "near_white_contamination_count": 83,
+      "near_white_contamination_rate": 0.166,
+      "white_name_count": 36,
+      "white_name_rate": 0.072,
+      "mean_color_1_pct": 41.87,
+      "hex_changed_vs_raw_rate": 0.982,
+      "name_changed_vs_raw_rate": 0.876,
+      "agreement_vs_u2net_reference": {
+        "reference_valid_items": 500,
+        "exact_color_name_match_rate": 0.812,
+        "coarse_color_family_match_rate": 0.834,
+        "in_u2net_top2_name_rate": 0.918,
+        "mean_rgb_distance": 25.373,
+        "median_rgb_distance": 4.636,
+        "mean_delta_e_cie76": 6.899,
+        "median_delta_e_cie76": 1.388
+      },
+      "runtime_and_memory": {
+        "total_seconds_500": 43.188,
+        "mean_ms_per_image": 86.294,
+        "median_ms_per_image": 64.862,
+        "p95_ms_per_image": 121.755,
+        "projected_full_152785_hours_1cpu": 3.66,
+        "projected_full_152785_hours_4workers": 1.14,
+        "mem_before_mb": {
+          "rss_mb": -1.0,
+          "peak_rss_mb": -1.0
+        },
+        "mem_after_mb": {
+          "rss_mb": -1.0,
+          "peak_rss_mb": -1.0
+        }
+      },
+      "predictive_signal_valid_outfits_all": {
+        "outfit_count": 151,
+        "positives": 77,
+        "negatives": 74,
+        "total_item_pairs": 743,
+        "both_near_white_pair_rate": 0.028264,
+        "color_compatibility_mean": {
+          "roc_auc": 0.598543,
+          "pos_mean": 85.830628,
+          "neg_mean": 84.391791,
+          "pos_minus_neg": 1.438836,
+          "pos_std": 4.910615,
+          "neg_std": 4.870199,
+          "cohen_d": 0.292235
+        },
+        "color_distance_mean": {
+          "roc_auc": 0.43875,
+          "pos_mean": 0.324389,
+          "neg_mean": 0.374583,
+          "pos_minus_neg": -0.050193,
+          "pos_std": 0.177574,
+          "neg_std": 0.183008,
+          "cohen_d": -0.276603
+        }
+      },
+      "predictive_signal_valid_outfits_2_3_items": {
+        "outfit_count": 111,
+        "positives": 56,
+        "negatives": 55,
+        "total_item_pairs": 245,
+        "both_near_white_pair_rate": 0.028571,
+        "color_compatibility_mean": {
+          "roc_auc": 0.573864,
+          "pos_mean": 85.825536,
+          "neg_mean": 84.531091,
+          "pos_minus_neg": 1.294445,
+          "pos_std": 5.408273,
+          "neg_std": 5.401998,
+          "cohen_d": 0.237316
+        },
+        "color_distance_mean": {
+          "roc_auc": 0.433766,
+          "pos_mean": 0.31755,
+          "neg_mean": 0.372774,
+          "pos_minus_neg": -0.055224,
+          "pos_std": 0.192289,
+          "neg_std": 0.206523,
+          "cohen_d": -0.27435
+        }
+      }
+    }
+  },
+  "outputs": {
+    "summary_json": "C:\\Users\\rohan\\Desktop\\STYLISTA\\backend\\ml\\evaluation\\stage1_color_benchmark_500_v1\\benchmark_500_summary.json",
+    "per_item_csv": "C:\\Users\\rohan\\Desktop\\STYLISTA\\backend\\ml\\evaluation\\stage1_color_benchmark_500_v1\\benchmark_500_per_item.csv",
+    "sample_24_metadata": "C:\\Users\\rohan\\Desktop\\STYLISTA\\backend\\ml\\evaluation\\stage1_color_benchmark_500_v1\\sample_24_metadata.json",
+    "sample_grid_1_of_2": "C:\\Users\\rohan\\Desktop\\STYLISTA\\backend\\ml\\evaluation\\stage1_color_benchmark_500_v1\\sample_grid_1_of_2.png",
+    "sample_grid_2_of_2": "C:\\Users\\rohan\\Desktop\\STYLISTA\\backend\\ml\\evaluation\\stage1_color_benchmark_500_v1\\sample_grid_2_of_2.png",
+    "sample_comparison_grid": "C:\\Users\\rohan\\Desktop\\STYLISTA\\backend\\ml\\evaluation\\stage1_color_benchmark_500_v1\\sample_comparison_grid.png"
+  }
+}

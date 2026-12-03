@@ -1,3 +1,4 @@
+from functools import lru_cache
 import json
 from pathlib import Path
 from typing import Mapping
@@ -30,6 +31,7 @@ def load_feature_columns() -> list[str]:
     return columns
 
 
+@lru_cache(maxsize=1)
 def load_model():
     try:
         model = joblib.load(MODEL_PATH)
@@ -72,9 +74,20 @@ def predict(features: Mapping[str, float | int | None]) -> dict:
 
     predicted = int(model.predict(vector)[0])
     probabilities = model.predict_proba(vector)[0]
-    classes = list(getattr(model, "classes_", [0, 1]))
-    score_index = classes.index(predicted) if predicted in classes else 0
+    classes = [int(label) for label in getattr(model, "classes_", [0, 1])]
+    if 1 not in classes:
+        raise PredictionError(
+            "The saved model does not define compatibility class 1."
+        )
+    compatible_index = classes.index(1)
+    if compatible_index >= len(probabilities):
+        raise PredictionError(
+            "The saved model probability output does not match its class schema."
+        )
+    compatible_probability = float(probabilities[compatible_index])
+    if not np.isfinite(compatible_probability):
+        raise PredictionError("The saved model returned a non-finite score.")
     return {
         "compatibility_class": predicted,
-        "score": float(probabilities[score_index]),
+        "score": compatible_probability,
     }

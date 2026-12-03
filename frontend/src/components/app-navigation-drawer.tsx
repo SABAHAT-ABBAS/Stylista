@@ -16,11 +16,9 @@ import { authPalette } from '@/components/auth-ui';
 import { clearAuthToken } from '@/lib/auth-storage';
 
 const NAVIGATION_ITEMS = [
-  { label: 'Home', path: '/dashboard' },
   { label: 'My Wardrobe', path: '/wardrobe' },
   { label: 'My Outfits', path: '/outfits' },
   { label: 'Styling Studio', path: '/outfit-builder' },
-  { label: 'Profile / Settings', path: '/dashboard' },
 ] as const;
 
 export function AppNavigationDrawer() {

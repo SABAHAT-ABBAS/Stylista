@@ -9,6 +9,9 @@ MAX_KMEANS_PIXELS = 5000
 KMEANS_RANDOM_STATE = 42
 KMEANS_N_INIT = 2
 KMEANS_MAX_ITER = 100
+FOREGROUND_ALPHA_THRESHOLD = 128
+MIN_FOREGROUND_PIXELS = 16
+MIN_FOREGROUND_RATIO = 0.01
 
 
 def rgb_to_hex(rgb):
@@ -61,17 +64,12 @@ def get_color_name(hsv):
     return "Unknown"
 
 
-def extract_dominant_colors(image_path, number_of_colors=5):
+def extract_dominant_colors_from_pixels(pixels, number_of_colors=5):
     if number_of_colors <= 0:
         raise ValueError("number_of_colors must be positive")
-
-    with Image.open(image_path) as source:
-        image = source.convert("RGB")
-    try:
-        image.thumbnail(MAX_IMAGE_SIZE)
-        pixels = np.asarray(image, dtype=np.uint8).reshape(-1, 3)
-    finally:
-        image.close()
+    pixels = np.asarray(pixels, dtype=np.uint8).reshape(-1, 3)
+    if len(pixels) == 0:
+        raise ValueError("No pixels available for dominant colour extraction")
 
     unique_colors, unique_counts = np.unique(
         pixels,
@@ -128,6 +126,66 @@ def extract_dominant_colors(image_path, number_of_colors=5):
         })
 
     return results
+
+
+def extract_dominant_colors_from_rgba(
+    rgba_image,
+    number_of_colors=5,
+    alpha_threshold=FOREGROUND_ALPHA_THRESHOLD,
+):
+    if number_of_colors <= 0:
+        raise ValueError("number_of_colors must be positive")
+    if "A" not in rgba_image.getbands():
+        raise ValueError("Foreground image has no alpha channel.")
+
+    resized = rgba_image.convert("RGBA")
+    try:
+        resized.thumbnail(MAX_IMAGE_SIZE)
+        rgba_array = np.asarray(resized, dtype=np.uint8)
+    finally:
+        resized.close()
+
+    alpha = rgba_array[:, :, 3]
+    total_pixels = int(alpha.size)
+    if total_pixels == 0:
+        raise ValueError("Foreground image is empty.")
+
+    background_mask = alpha < alpha_threshold
+    foreground_mask = alpha >= alpha_threshold
+    foreground_count = int(foreground_mask.sum())
+    if not background_mask.any():
+        raise ValueError(
+            "Foreground mask did not separate any background pixels."
+        )
+    min_required = max(MIN_FOREGROUND_PIXELS, int(total_pixels * MIN_FOREGROUND_RATIO))
+    if foreground_count < min_required:
+        raise ValueError(
+            "Foreground mask contains too few garment pixels to extract colours reliably."
+        )
+
+    foreground_pixels = rgba_array[:, :, :3][foreground_mask]
+    return extract_dominant_colors_from_pixels(
+        foreground_pixels,
+        number_of_colors=number_of_colors,
+    )
+
+
+def extract_dominant_colors(image_path, number_of_colors=5):
+    if number_of_colors <= 0:
+        raise ValueError("number_of_colors must be positive")
+
+    with Image.open(image_path) as source:
+        image = source.convert("RGB")
+    try:
+        image.thumbnail(MAX_IMAGE_SIZE)
+        pixels = np.asarray(image, dtype=np.uint8).reshape(-1, 3)
+    finally:
+        image.close()
+
+    return extract_dominant_colors_from_pixels(
+        pixels,
+        number_of_colors=number_of_colors,
+    )
 
 
 if __name__ == "__main__":

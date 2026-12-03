@@ -1,0 +1,23 @@
+{
+  "version": "color_full_v3_gpu",
+  "extraction_model": "rembg_u2netp",
+  "execution_providers": [
+    "CUDAExecutionProvider",
+    "CPUExecutionProvider"
+  ],
+  "run_mode": "gpu_benchmark_500",
+  "target_limit": 500,
+  "seed_completed_skipped": 5000,
+  "checkpoint_interval": 100,
+  "checkpoints_written_this_run": 5,
+  "processed_this_run": 500,
+  "foreground_success_this_run": 500,
+  "raw_fallback_this_run": 0,
+  "hard_failure_this_run": 0,
+  "total_records_in_this_output_dir": 500,
+  "remaining_in_target_scope": 0,
+  "remaining_in_full_derived_v3": 130756,
+  "elapsed_seconds_this_run": 66.75,
+  "throughput_images_per_sec": 7.491,
+  "host_peak_rss_mb": 1472.62
+}

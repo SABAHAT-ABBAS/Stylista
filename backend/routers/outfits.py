@@ -1,3 +1,4 @@
+import hashlib
 import logging
 import sys
 from pathlib import Path
@@ -29,6 +30,7 @@ ML_DIR = Path(__file__).resolve().parents[1] / "ml"
 if str(ML_DIR) not in sys.path:
     sys.path.insert(0, str(ML_DIR))
 UPLOAD_DIRECTORY = Path(__file__).resolve().parents[1] / "uploads"
+CUTOUT_DIRECTORY = UPLOAD_DIRECTORY / "cutouts"
 
 
 def _outfit_or_404(db: Session, outfit_id: int, user_id: int) -> Outfit:
@@ -220,7 +222,10 @@ def predict_outfit_compatibility(
     items = _owned_items(db, payload.item_ids, current_user.UserId)
 
     image_paths: list[Path] = []
+    cutout_paths: list[Path | None] = []
     category_names: list[str] = []
+    item_ids: list[int] = []
+    item_labels: list[str] = []
     for item in items:
         category_name = (
             db.query(ClothingCategory.CategoryName)
@@ -233,6 +238,11 @@ def predict_outfit_compatibility(
                 detail=f"Clothing item {item.ItemId} has no category.",
             )
         category_names.append(category_name)
+        item_ids.append(item.ItemId)
+        item_name = getattr(item, "ItemName", None)
+        item_labels.append(
+            f"{item_name} ({category_name})" if item_name else category_name
+        )
 
         if not item.ImagePath:
             raise HTTPException(
@@ -247,6 +257,9 @@ def predict_outfit_compatibility(
                 detail=f"The uploaded image for item {item.ItemId} is unavailable.",
             )
         image_paths.append(image_path)
+        source_hash = hashlib.sha256(image_path.read_bytes()).hexdigest()
+        cached_cutout = CUTOUT_DIRECTORY / f"{item.ItemId}-{source_hash}.png"
+        cutout_paths.append(cached_cutout if cached_cutout.is_file() else None)
 
     try:
         from inference.category_inference import CategoryInferenceError
@@ -255,7 +268,13 @@ def predict_outfit_compatibility(
         from inference.outfit_service import predict_uploaded_outfit
         from inference.predictor import PredictionError
 
-        result = predict_uploaded_outfit(image_paths, category_names)
+        result = predict_uploaded_outfit(
+            image_paths,
+            category_names,
+            cutout_paths=cutout_paths,
+            item_ids=item_ids,
+            item_labels=item_labels,
+        )
     except (CategoryInferenceError, ValueError) as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
