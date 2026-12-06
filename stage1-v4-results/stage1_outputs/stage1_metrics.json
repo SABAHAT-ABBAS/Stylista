@@ -1,0 +1,563 @@
+{
+  "stage": "Stage 1 Refinement \u2014 DWPose, T4 Dtype Speed Benchmark, Leggings Basewear, Combined Test",
+  "model": "fashn-ai/fashn-vton-1.5 (Apache-2.0)",
+  "environment": {
+    "python": "3.13.16 (main, Oct  1 2026, 15:40:24) [GCC 13.3.0]",
+    "torch": "2.11.0+cu130",
+    "cuda_available": true,
+    "cuda_version": "13.0",
+    "gpu_name": "Tesla T4",
+    "gpu_capability": [
+      7,
+      5
+    ],
+    "gpu_total_vram_mb": 14911.7,
+    "torch_is_bf16_supported": true,
+    "onnxruntime_providers": [
+      "TensorrtExecutionProvider",
+      "CUDAExecutionProvider",
+      "CPUExecutionProvider"
+    ]
+  },
+  "steps": {
+    "install_and_download_sec": 77.14,
+    "pipeline_inspection": {
+      "load_sec": 12.76,
+      "vram": {
+        "allocated_mb": 2109.5,
+        "reserved_mb": 3996.0,
+        "max_allocated_mb": 3727.8,
+        "max_reserved_mb": 3996.0
+      },
+      "default_inference_dtype": "torch.bfloat16",
+      "tryon_model_param_dtypes": [
+        "torch.bfloat16"
+      ],
+      "setup_tryon_model_source": "    def _setup_tryon_model(self):\n        \"\"\"Load the TryOn model.\"\"\"\n        model_path = os.path.join(self.weights_dir, \"model.safetensors\")\n        self.logger.info(f\"Loading TryOnModel from {model_path}\")\n\n        self.tryon_model = TryOnModel()\n        state_dict = load_checkpoint(model_path, device=str(self.device))\n        self.tryon_model.load_state_dict(state_dict)\n        self.tryon_model.to(self.device, dtype=self.inference_dtype).eval()\n\n        self.logger.info(\"TryOnModel loaded\")\n"
+    },
+    "dwpose_original_mannequin": {
+      "verified": true,
+      "duration_sec": 8.289,
+      "raw_structure": "dict(keys=['bodies', 'hands', 'faces']) candidate=(18, 2) subset=(1, 18)",
+      "detected_count": 18,
+      "missing_essential_keypoints": [],
+      "keypoints": [
+        {
+          "index": 0,
+          "name": "nose",
+          "x": 451.6,
+          "y": 148.5,
+          "score": 1.0
+        },
+        {
+          "index": 1,
+          "name": "neck",
+          "x": 446.3,
+          "y": 282.6,
+          "score": 1.0
+        },
+        {
+          "index": 2,
+          "name": "r_shoulder",
+          "x": 362.1,
+          "y": 285.3,
+          "score": 1.0
+        },
+        {
+          "index": 3,
+          "name": "r_elbow",
+          "x": 337.6,
+          "y": 437.9,
+          "score": 1.0
+        },
+        {
+          "index": 4,
+          "name": "r_wrist",
+          "x": 323.5,
+          "y": 581.7,
+          "score": 1.0
+        },
+        {
+          "index": 5,
+          "name": "l_shoulder",
+          "x": 530.5,
+          "y": 280.0,
+          "score": 1.0
+        },
+        {
+          "index": 6,
+          "name": "l_elbow",
+          "x": 556.8,
+          "y": 436.1,
+          "score": 1.0
+        },
+        {
+          "index": 7,
+          "name": "l_wrist",
+          "x": 569.1,
+          "y": 578.2,
+          "score": 1.0
+        },
+        {
+          "index": 8,
+          "name": "r_hip",
+          "x": 393.7,
+          "y": 557.1,
+          "score": 1.0
+        },
+        {
+          "index": 9,
+          "name": "r_knee",
+          "x": 402.4,
+          "y": 809.7,
+          "score": 1.0
+        },
+        {
+          "index": 10,
+          "name": "r_ankle",
+          "x": 409.5,
+          "y": 1062.2,
+          "score": 1.0
+        },
+        {
+          "index": 11,
+          "name": "l_hip",
+          "x": 509.4,
+          "y": 560.6,
+          "score": 1.0
+        },
+        {
+          "index": 12,
+          "name": "l_knee",
+          "x": 495.4,
+          "y": 806.1,
+          "score": 1.0
+        },
+        {
+          "index": 13,
+          "name": "l_ankle",
+          "x": 488.4,
+          "y": 1055.2,
+          "score": 1.0
+        },
+        {
+          "index": 14,
+          "name": "r_eye",
+          "x": 434.0,
+          "y": 132.7,
+          "score": 1.0
+        },
+        {
+          "index": 15,
+          "name": "l_eye",
+          "x": 469.1,
+          "y": 132.7,
+          "score": 1.0
+        },
+        {
+          "index": 16,
+          "name": "r_ear",
+          "x": 409.5,
+          "y": 153.7,
+          "score": 1.0
+        },
+        {
+          "index": 17,
+          "name": "l_ear",
+          "x": 488.4,
+          "y": 155.5,
+          "score": 1.0
+        }
+      ],
+      "output_file": "01a_dwpose_original_mannequin.png"
+    },
+    "leggings_mannequin_derivation": {
+      "present_labels": {
+        "0": "background",
+        "1": "face",
+        "2": "hair",
+        "3": "top",
+        "6": "pants",
+        "12": "arms",
+        "13": "hands",
+        "14": "legs",
+        "15": "feet",
+        "16": "torso"
+      },
+      "seg_shape": [
+        1200,
+        896
+      ],
+      "leg_mask_source": "fashn_human_parser",
+      "ankle_y": 1047,
+      "leg_mask_pixels": 40034,
+      "target_shorts_rgb": [
+        167.3,
+        165.5,
+        159.1
+      ]
+    },
+    "dwpose_leggings_mannequin": {
+      "verified": true,
+      "duration_sec": 0.167,
+      "raw_structure": "dict(keys=['bodies', 'hands', 'faces']) candidate=(18, 2) subset=(1, 18)",
+      "detected_count": 18,
+      "missing_essential_keypoints": [],
+      "keypoints": [
+        {
+          "index": 0,
+          "name": "nose",
+          "x": 453.1,
+          "y": 148.5,
+          "score": 1.0
+        },
+        {
+          "index": 1,
+          "name": "neck",
+          "x": 446.1,
+          "y": 282.9,
+          "score": 1.0
+        },
+        {
+          "index": 2,
+          "name": "r_shoulder",
+          "x": 361.8,
+          "y": 285.5,
+          "score": 1.0
+        },
+        {
+          "index": 3,
+          "name": "r_elbow",
+          "x": 339.0,
+          "y": 438.3,
+          "score": 1.0
+        },
+        {
+          "index": 4,
+          "name": "r_wrist",
+          "x": 323.2,
+          "y": 582.3,
+          "score": 1.0
+        },
+        {
+          "index": 5,
+          "name": "l_shoulder",
+          "x": 530.4,
+          "y": 280.3,
+          "score": 1.0
+        },
+        {
+          "index": 6,
+          "name": "l_elbow",
+          "x": 556.8,
+          "y": 436.6,
+          "score": 1.0
+        },
+        {
+          "index": 7,
+          "name": "l_wrist",
+          "x": 569.1,
+          "y": 580.6,
+          "score": 1.0
+        },
+        {
+          "index": 8,
+          "name": "r_hip",
+          "x": 393.4,
+          "y": 561.3,
+          "score": 1.0
+        },
+        {
+          "index": 9,
+          "name": "r_knee",
+          "x": 404.0,
+          "y": 812.4,
+          "score": 1.0
+        },
+        {
+          "index": 10,
+          "name": "r_ankle",
+          "x": 411.0,
+          "y": 1063.5,
+          "score": 1.0
+        },
+        {
+          "index": 11,
+          "name": "l_hip",
+          "x": 509.3,
+          "y": 566.5,
+          "score": 1.0
+        },
+        {
+          "index": 12,
+          "name": "l_knee",
+          "x": 497.1,
+          "y": 808.9,
+          "score": 1.0
+        },
+        {
+          "index": 13,
+          "name": "l_ankle",
+          "x": 490.0,
+          "y": 1054.8,
+          "score": 1.0
+        },
+        {
+          "index": 14,
+          "name": "r_eye",
+          "x": 435.6,
+          "y": 132.7,
+          "score": 1.0
+        },
+        {
+          "index": 15,
+          "name": "l_eye",
+          "x": 470.7,
+          "y": 132.7,
+          "score": 1.0
+        },
+        {
+          "index": 16,
+          "name": "r_ear",
+          "x": 409.2,
+          "y": 153.8,
+          "score": 1.0
+        },
+        {
+          "index": 17,
+          "name": "l_ear",
+          "x": 488.3,
+          "y": 155.6,
+          "score": 1.0
+        }
+      ],
+      "output_file": "01b_dwpose_leggings_mannequin.png"
+    },
+    "benchmark_shirt_default_dtype_30steps": {
+      "category": "tops",
+      "num_timesteps": 30,
+      "inference_dtype": "torch.bfloat16",
+      "model_param_dtypes": [
+        "torch.bfloat16"
+      ],
+      "total_duration_sec": 417.27,
+      "sampling_duration_sec": 416.84,
+      "preprocess_duration_sec": 0.43,
+      "output_size": [
+        576,
+        771
+      ],
+      "pixel_min": 8,
+      "pixel_max": 250,
+      "pixel_mean": 215.02,
+      "vram": {
+        "allocated_mb": 2118.6,
+        "reserved_mb": 12188.0,
+        "max_allocated_mb": 11161.4,
+        "max_reserved_mb": 12188.0
+      },
+      "output_file": "02a_shirt_default_dtype.png"
+    },
+    "benchmark_shirt_fp16_30steps": {
+      "category": "tops",
+      "num_timesteps": 30,
+      "inference_dtype": "torch.float16",
+      "model_param_dtypes": [
+        "torch.float16"
+      ],
+      "total_duration_sec": 68.79,
+      "sampling_duration_sec": 68.45,
+      "preprocess_duration_sec": 0.34,
+      "output_size": [
+        576,
+        771
+      ],
+      "pixel_min": 9,
+      "pixel_max": 249,
+      "pixel_mean": 214.88,
+      "vram": {
+        "allocated_mb": 2118.4,
+        "reserved_mb": 3682.0,
+        "max_allocated_mb": 3027.9,
+        "max_reserved_mb": 3682.0
+      },
+      "output_file": "02b_shirt_fp16_30steps.png"
+    },
+    "dtype_benchmark_summary": {
+      "default_dtype": "torch.bfloat16",
+      "default_sec": 417.27,
+      "fp16_sec": 68.79,
+      "speedup_factor": 6.07,
+      "fp16_valid_image": true,
+      "mean_abs_pixel_diff_vs_default": 0.24
+    },
+    "benchmark_shirt_fp16_20steps": {
+      "category": "tops",
+      "num_timesteps": 20,
+      "inference_dtype": "torch.float16",
+      "model_param_dtypes": [
+        "torch.float16"
+      ],
+      "total_duration_sec": 45.41,
+      "sampling_duration_sec": 45.07,
+      "preprocess_duration_sec": 0.34,
+      "output_size": [
+        576,
+        771
+      ],
+      "pixel_min": 9,
+      "pixel_max": 250,
+      "pixel_mean": 215.0,
+      "vram": {
+        "allocated_mb": 2118.4,
+        "reserved_mb": 3682.0,
+        "max_allocated_mb": 3027.9,
+        "max_reserved_mb": 3682.0
+      },
+      "output_file": "02c_shirt_fp16_20steps.png"
+    },
+    "trousers_on_shorts_mannequin": {
+      "category": "bottoms",
+      "num_timesteps": 30,
+      "inference_dtype": "torch.float16",
+      "model_param_dtypes": [
+        "torch.float16"
+      ],
+      "total_duration_sec": 68.32,
+      "sampling_duration_sec": 67.99,
+      "preprocess_duration_sec": 0.33,
+      "output_size": [
+        576,
+        771
+      ],
+      "pixel_min": 6,
+      "pixel_max": 251,
+      "pixel_mean": 206.33,
+      "vram": {
+        "allocated_mb": 2118.4,
+        "reserved_mb": 3682.0,
+        "max_allocated_mb": 3027.9,
+        "max_reserved_mb": 3682.0
+      },
+      "output_file": "03a_trousers_on_shorts_mannequin.png"
+    },
+    "trousers_on_leggings_mannequin": {
+      "category": "bottoms",
+      "num_timesteps": 30,
+      "inference_dtype": "torch.float16",
+      "model_param_dtypes": [
+        "torch.float16"
+      ],
+      "total_duration_sec": 67.99,
+      "sampling_duration_sec": 67.66,
+      "preprocess_duration_sec": 0.33,
+      "output_size": [
+        576,
+        771
+      ],
+      "pixel_min": 6,
+      "pixel_max": 251,
+      "pixel_mean": 206.35,
+      "vram": {
+        "allocated_mb": 2118.4,
+        "reserved_mb": 3682.0,
+        "max_allocated_mb": 3027.9,
+        "max_reserved_mb": 3682.0
+      },
+      "output_file": "03b_trousers_on_leggings_mannequin.png"
+    },
+    "trouser_length_analysis": {
+      "on_shorts_mannequin": {
+        "detected": true,
+        "trouser_top_y": 336,
+        "trouser_bottom_y": 634,
+        "hip_y": 359,
+        "ankle_y": 680,
+        "hip_to_ankle_coverage_pct": 85.7
+      },
+      "on_leggings_mannequin": {
+        "detected": true,
+        "trouser_top_y": 336,
+        "trouser_bottom_y": 637,
+        "hip_y": 362,
+        "ankle_y": 680,
+        "hip_to_ankle_coverage_pct": 86.5
+      }
+    },
+    "combined_bottoms_then_tops": {
+      "category": "tops",
+      "num_timesteps": 30,
+      "inference_dtype": "torch.float16",
+      "model_param_dtypes": [
+        "torch.float16"
+      ],
+      "total_duration_sec": 68.3,
+      "sampling_duration_sec": 68.0,
+      "preprocess_duration_sec": 0.3,
+      "output_size": [
+        576,
+        771
+      ],
+      "pixel_min": 9,
+      "pixel_max": 250,
+      "pixel_mean": 210.09,
+      "vram": {
+        "allocated_mb": 2118.4,
+        "reserved_mb": 3682.0,
+        "max_allocated_mb": 3027.9,
+        "max_reserved_mb": 3682.0
+      },
+      "output_file": "04a_combined_bottoms_then_tops.png"
+    },
+    "shirt_on_leggings_mannequin": {
+      "category": "tops",
+      "num_timesteps": 30,
+      "inference_dtype": "torch.float16",
+      "model_param_dtypes": [
+        "torch.float16"
+      ],
+      "total_duration_sec": 68.11,
+      "sampling_duration_sec": 67.78,
+      "preprocess_duration_sec": 0.33,
+      "output_size": [
+        576,
+        771
+      ],
+      "pixel_min": 9,
+      "pixel_max": 249,
+      "pixel_mean": 214.07,
+      "vram": {
+        "allocated_mb": 2118.4,
+        "reserved_mb": 3682.0,
+        "max_allocated_mb": 3027.9,
+        "max_reserved_mb": 3682.0
+      },
+      "output_file": "04b_shirt_on_leggings_mannequin.png"
+    },
+    "combined_tops_then_bottoms": {
+      "category": "bottoms",
+      "num_timesteps": 30,
+      "inference_dtype": "torch.float16",
+      "model_param_dtypes": [
+        "torch.float16"
+      ],
+      "total_duration_sec": 68.23,
+      "sampling_duration_sec": 67.93,
+      "preprocess_duration_sec": 0.3,
+      "output_size": [
+        576,
+        771
+      ],
+      "pixel_min": 9,
+      "pixel_max": 249,
+      "pixel_mean": 208.89,
+      "vram": {
+        "allocated_mb": 2118.4,
+        "reserved_mb": 3682.0,
+        "max_allocated_mb": 3027.9,
+        "max_reserved_mb": 3682.0
+      },
+      "output_file": "04c_combined_tops_then_bottoms.png"
+    }
+  }
+}

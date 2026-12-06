@@ -57,6 +57,19 @@ EXPLICIT_CATEGORY_NAMES = {
     "lehenga": "bottoms",
     "suit": "all-body",
     "hijab": "scarves",
+    "scarf": "scarves",
+    "scarves": "scarves",
+    "muffler": "scarves",
+    "mufflers": "scarves",
+    "shawl": "scarves",
+    "hat": "hats",
+    "hats": "hats",
+    "cap": "hats",
+    "caps": "hats",
+    "beanie": "hats",
+    "sunglasses": "sunglasses",
+    "jewellery": "jewellery",
+    "jewelry": "jewellery",
 }
 
 

@@ -136,3 +136,83 @@ class OutfitResponse(BaseModel):
     CreatedAt: datetime | None
     Items: list[ClothingItemResponse]
     PieceCount: int
+
+
+class GenerateOutfitsRequest(BaseModel):
+    selected_item_ids: list[int] = Field(min_length=1, max_length=30)
+    occasion: str | None = Field(default=None, max_length=50)
+    max_results: int = Field(default=6, ge=1, le=20)
+
+    @field_validator("occasion")
+    @classmethod
+    def clean_occasion(cls, value: str | None) -> str | None:
+        cleaned = " ".join((value or "").split())
+        return cleaned or None
+
+
+class GeneratedOutfitEntry(BaseModel):
+    outfit_number: int = 1
+    item_ids: list[int]
+    selected_item_ids: list[int] = Field(default_factory=list)
+    added_item_ids: list[int] = Field(default_factory=list)
+    items: list[ClothingItemResponse] = Field(default_factory=list)
+    labels: list[str]
+    categories: list[str]
+    piece_count: int
+    template: str = ""
+    style: str = ""
+    model_class: int
+    model_probability: float
+    compatibility_score: float = 0.0
+    rule_score: float = 0.0
+    category_key: str = ""
+    rank_score: float
+    reasons: list[str] = Field(default_factory=list)
+
+
+class GenerateOutfitsResponse(BaseModel):
+    outfits: list[GeneratedOutfitEntry]
+    selected_item_ids: list[int]
+    message: str = ""
+    missing_categories: list[str] = Field(default_factory=list)
+    candidates_checked: int = 0
+    skipped_item_ids: list[int] = Field(default_factory=list)
+    occasion: str | None = None
+
+
+class OutfitAIEditRequest(BaseModel):
+    current_item_ids: list[int] = Field(min_length=1, max_length=20)
+    instruction: str = Field(min_length=2, max_length=500)
+    locked_item_ids: list[int] = Field(default_factory=list, max_length=20)
+    occasion: str | None = Field(default=None, max_length=50)
+
+    @field_validator("instruction")
+    @classmethod
+    def clean_instruction(cls, value: str) -> str:
+        cleaned = " ".join(value.split())
+        if len(cleaned) < 2:
+            raise ValueError("Tell Stylista how you'd like to change this outfit.")
+        return cleaned
+
+    @field_validator("occasion")
+    @classmethod
+    def clean_edit_occasion(cls, value: str | None) -> str | None:
+        cleaned = " ".join((value or "").split())
+        return cleaned or None
+
+
+class OutfitAIEditResponse(BaseModel):
+    modified: bool
+    status: Literal[
+        "updated",
+        "no_match",
+        "needs_clarification",
+        "not_found",
+        "invalid_request",
+    ]
+    message: str
+    intent: str = ""
+    outfit: GeneratedOutfitEntry | None = None
+    added_item_ids: list[int] = Field(default_factory=list)
+    removed_item_ids: list[int] = Field(default_factory=list)
+    preserved_item_ids: list[int] = Field(default_factory=list)

@@ -1,0 +1,23 @@
+[{"stream_name":"stdout","time":2.428964815,"data":"FATAL ERROR:\n"}
+,{"stream_name":"stdout","time":2.429011703,"data":" Traceback (most recent call last):\n"}
+,{"stream_name":"stdout","time":2.429016357,"data":"  File \"/kaggle/src/script.py\", line 718, in \u003cmodule\u003e\n"}
+,{"stream_name":"stdout","time":2.429020006,"data":"    main()\n"}
+,{"stream_name":"stdout","time":2.4290227509999998,"data":"    ~~~~^^\n"}
+,{"stream_name":"stdout","time":2.429025413,"data":"  File \"/kaggle/src/script.py\", line 400, in main\n"}
+,{"stream_name":"stdout","time":2.429028155,"data":"    import onnxruntime as ort\n"}
+,{"stream_name":"stdout","time":2.42903082,"data":"ModuleNotFoundError: No module named 'onnxruntime'\n"}
+,{"stream_name":"stdout","time":2.429033624,"data":"\n"}
+,{"stream_name":"stderr","time":2.429454161,"data":"Traceback (most recent call last):\n"}
+,{"stream_name":"stderr","time":2.429721427,"data":"  File \"/kaggle/src/script.py\", line 718, in \u003cmodule\u003e\n"}
+,{"stream_name":"stderr","time":2.429759003,"data":"    main()\n"}
+,{"stream_name":"stderr","time":2.42976263,"data":"    ~~~~^^\n"}
+,{"stream_name":"stderr","time":2.429765862,"data":"  File \"/kaggle/src/script.py\", line 400, in main\n"}
+,{"stream_name":"stderr","time":2.429775657,"data":"    import onnxruntime as ort\n"}
+,{"stream_name":"stderr","time":2.429778344,"data":"ModuleNotFoundError: No module named 'onnxruntime'\n"}
+,{"stream_name":"stderr","time":4.961597942,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":4.961626799,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":5.243782498,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":5.243806858,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":7.044107467,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":8.197171328,"data":"[NbConvertApp] Writing 427757 bytes to __results__.html\n"}
+]

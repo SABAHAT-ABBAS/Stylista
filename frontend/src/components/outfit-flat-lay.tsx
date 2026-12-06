@@ -4,8 +4,12 @@ import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'rea
 
 import { AuthenticatedClothingImage } from '@/components/authenticated-clothing-image';
 import { authPalette } from '@/components/auth-ui';
-import { createStyledLook, type ClothingItem, type StyledLookStyle } from '@/lib/api';
-import { layoutOnBody } from '@/lib/outfit-body-layout';
+import {
+  createStyledLook,
+  type ClothingItem,
+} from '@/lib/api';
+
+type PreviewMode = 'board' | 'mannequin';
 
 function FlatLayPiece({
   item,
@@ -42,18 +46,29 @@ function FlatLayPiece({
   );
 }
 
-// One styled look at a time: each is rendered by AI models on the laptop, so
-// asking for every suggestion at once makes the backend (and laptop) crawl.
+// One Board flat-lay render at a time so local backend cutouts stay responsive.
 let styledLookQueue: Promise<unknown> = Promise.resolve();
-// Board (flat-lay collage) by default; the choice sticks for every card.
-let preferredView: StyledLookStyle = 'board';
-function rememberView(view: StyledLookStyle) {
-  preferredView = view;
-}
 function queueStyledLook<T>(task: () => Promise<T>): Promise<T> {
   const next = styledLookQueue.then(task, task);
   styledLookQueue = next.catch(() => undefined);
   return next;
+}
+
+async function downloadProtectedImage(
+  imageUrl: string,
+  cachePrefix: string,
+  fallbackName: string,
+  token: string,
+): Promise<string> {
+  const name = imageUrl.split('/').pop() ?? fallbackName;
+  const target = new File(Paths.cache, `${cachePrefix}-${name}`);
+  const file = target.exists
+    ? target
+    : await File.downloadFileAsync(imageUrl, target, {
+        headers: { Authorization: `Bearer ${token}` },
+        idempotent: true,
+      });
+  return file.uri;
 }
 
 export function OutfitFlatLay({
@@ -67,151 +82,121 @@ export function OutfitFlatLay({
   compact?: boolean;
   sizeAdjustments?: Record<number, number>;
 }) {
-  const [canvasWidth, setCanvasWidth] = useState(0);
-  const [aspects, setAspects] = useState<Record<number, number>>({});
-  const [lookUri, setLookUri] = useState<string | null>(null);
-  const [lookKey, setLookKey] = useState('');
-  const [failedKey, setFailedKey] = useState('');
-  const [view, setView] = useState<StyledLookStyle>(preferredView);
+  const [boardUri, setBoardUri] = useState<string | null>(null);
+  const [boardKey, setBoardKey] = useState('');
+  const [boardFailedKey, setBoardFailedKey] = useState('');
+  const [view, setView] = useState<PreviewMode>('board');
+
   const itemsKey = items
     .map((item) => item.ItemId)
     .sort((a, b) => a - b)
     .join(',');
-  const requestKey = `${view}:${itemsKey}`;
-  const lookReady = Boolean(lookUri) && lookKey === requestKey;
-  const styling = !lookReady && failedKey !== requestKey;
-  const failed = !lookReady && failedKey === requestKey;
-  // While a new look renders, keep the previous one (dimmed) under a clear
-  // loading overlay instead of jumping to a different layout.
-  const showPrevious = styling && Boolean(lookUri);
-  const switching = showPrevious && !lookKey.startsWith(`${view}:`);
-  const viewLabel = view === 'board' ? 'Board' : 'On body';
-  const hasOuterwear = items.some((item) => /outerwear/i.test(item.CategoryName ?? ''));
-  const chooseView = (next: StyledLookStyle) => {
-    rememberView(next);
-    setView(next);
-  };
 
-  // Ask the backend to compose the pieces on an invisible mannequin; until it
-  // arrives (or if it fails) the quick on-device layout below is shown.
+  const boardRequestKey = `board:${itemsKey}`;
+  const boardReady = Boolean(boardUri) && boardKey === boardRequestKey;
+  const boardLoading = view === 'board' && !boardReady && boardFailedKey !== boardRequestKey;
+  const boardFailed = view === 'board' && !boardReady && boardFailedKey === boardRequestKey;
+  const showPreviousBoard = boardLoading && Boolean(boardUri);
+
+  // Existing Board flat-lay flow — unchanged backend endpoint (/outfits/styled-look, style="board").
   useEffect(() => {
     let active = true;
-    if (!token || items.length === 0) return undefined;
+    if (!token || items.length === 0 || view !== 'board') return undefined;
     const ids = items.map((item) => item.ItemId);
-    const key = `${view}:${ids
+    const key = `board:${ids
       .slice()
       .sort((a, b) => a - b)
       .join(',')}`;
     queueStyledLook(() =>
-      active ? createStyledLook(token, ids, view) : Promise.reject(new Error('skipped')),
+      active ? createStyledLook(token, ids, 'board') : Promise.reject(new Error('skipped')),
     )
       .then(async (result) => {
-        const name = result.image_url.split('/').pop() ?? `${itemsKey}.jpg`;
-        const target = new File(Paths.cache, `styled-look-${name}`);
-        const file = target.exists
-          ? target
-          : await File.downloadFileAsync(result.image_url, target, {
-              headers: { Authorization: `Bearer ${token}` },
-              idempotent: true,
-            });
+        const uri = await downloadProtectedImage(
+          result.image_url,
+          'styled-look',
+          `${itemsKey}.jpg`,
+          token,
+        );
         if (active) {
-          setLookUri(file.uri);
-          setLookKey(key);
+          setBoardUri(uri);
+          setBoardKey(key);
         }
       })
       .catch(() => {
-        if (active) setFailedKey(key);
+        if (active) setBoardFailedKey(key);
       });
     return () => {
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, itemsKey, view]);
-  const canvasHeight = canvasWidth * 2;
-  const { placed, extras } = layoutOnBody(items, canvasWidth, canvasHeight, aspects);
+
+  const boardRows = Math.max(1, Math.ceil(items.length / 3));
+  const boardCardHeight = Math.max(
+    280,
+    Math.floor((1040 - 20 * (boardRows - 1)) / boardRows),
+  );
+  const boardHeight = 116 + boardRows * boardCardHeight + 20 * (boardRows - 1) + 44;
+  const boardAspectRatio = 900 / boardHeight;
 
   return (
     <View style={[styles.canvas, compact && styles.canvasCompact]}>
       <View style={styles.canvasHeader}>
         <Text style={styles.heading}>Your Styled Look</Text>
         <View style={styles.viewToggle}>
-          {(['board', 'body'] as const).map((option) => (
+          {(['board', 'mannequin'] as const).map((option) => (
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ selected: view === option }}
               key={option}
-              onPress={() => chooseView(option)}
+              onPress={() => setView(option)}
               style={[styles.viewChip, view === option && styles.viewChipActive]}
             >
               <Text style={[styles.viewChipText, view === option && styles.viewChipTextActive]}>
-                {option === 'board' ? 'Board' : 'On body'}
+                {option === 'board' ? 'Board' : 'Mannequin'}
               </Text>
             </Pressable>
           ))}
         </View>
       </View>
+
       {items.length === 0 ? (
         <Text style={styles.empty}>Your selected pieces will appear here.</Text>
-      ) : (
+      ) : view === 'board' ? (
         <View style={styles.composition}>
           <View style={styles.stage}>
-            {(lookReady || showPrevious) && lookUri ? (
+            {(boardReady || showPreviousBoard) && boardUri ? (
               <Image
-                accessibilityLabel="Your styled look"
+                accessibilityLabel="Your flat-lay outfit board"
                 resizeMode="contain"
-                source={{ uri: lookUri }}
+                source={{ uri: boardUri }}
                 style={[
-                  styles.body,
-                  compact && styles.bodyCompact,
-                  styles.lookImage,
-                  view === 'board' && styles.boardImage,
-                  showPrevious && styles.dimmed,
+                  styles.boardImage,
+                  { aspectRatio: boardAspectRatio },
+                  showPreviousBoard && styles.dimmed,
                 ]}
               />
             ) : null}
             <View
-              onLayout={(event) => setCanvasWidth(event.nativeEvent.layout.width)}
               style={[
-                styles.body,
-                compact && styles.bodyCompact,
-                (lookReady || showPrevious) && styles.hidden,
-                styling && styles.dimmed,
+                styles.fallbackGrid,
+                (boardReady || showPreviousBoard) && styles.hidden,
+                boardLoading && styles.dimmed,
               ]}
             >
-              {canvasWidth > 0
-                ? placed.map((piece) => (
-                    <View
-                      key={piece.item.ItemId}
-                      pointerEvents="none"
-                      style={{
-                        position: 'absolute',
-                        left: piece.x,
-                        top: piece.y,
-                        width: piece.width,
-                        height: piece.height,
-                        zIndex: piece.zIndex,
-                        transform: [{ scale: sizeAdjustments[piece.item.ItemId] ?? 1 }],
-                      }}
-                    >
-                      <AuthenticatedClothingImage
-                        align="top"
-                        item={piece.item}
-                        onAspectRatio={(ratio) =>
-                          setAspects((current) =>
-                            Math.abs((current[piece.item.ItemId] ?? 0) - ratio) < 0.01
-                              ? current
-                              : { ...current, [piece.item.ItemId]: ratio },
-                          )
-                        }
-                        preferCutout
-                        style={styles.image}
-                        token={token}
-                      />
-                    </View>
-                  ))
-                : null}
+              {items.map((item) => (
+                <FlatLayPiece
+                  compact={compact}
+                  height={compact ? 72 : 116}
+                  item={item}
+                  key={item.ItemId}
+                  scale={sizeAdjustments[item.ItemId] ?? 1}
+                  token={token}
+                  width="32%"
+                />
+              ))}
             </View>
-            {styling ? (
+            {boardLoading ? (
               <View
                 accessibilityLiveRegion="polite"
                 pointerEvents="none"
@@ -223,7 +208,7 @@ export function OutfitFlatLay({
                     size={compact ? 'small' : 'large'}
                   />
                   <Text style={[styles.loadingTitle, compact && styles.loadingTitleCompact]}>
-                    {switching ? `Switching to ${viewLabel} view…` : 'Styling your look…'}
+                    Styling your look…
                   </Text>
                   {!compact ? (
                     <Text style={styles.loadingHint}>This takes a few seconds the first time.</Text>
@@ -232,39 +217,30 @@ export function OutfitFlatLay({
               </View>
             ) : null}
           </View>
-          {extras.length > 0 && !lookReady && !showPrevious ? (
-            <View style={styles.accentRow}>
-              {extras.map((item) => (
-                <FlatLayPiece
-                  compact={compact}
-                  height={compact ? 70 : 100}
-                  item={item}
-                  key={item.ItemId}
-                  scale={sizeAdjustments[item.ItemId] ?? 1}
-                  token={token}
-                  width="32%"
-                />
-              ))}
-            </View>
-          ) : null}
-          {!compact && !styling ? (
+          {!compact && !boardLoading ? (
             <Text style={styles.caption}>
-              {failed
-                ? 'Could not style this look right now, so this is a quick preview. Try again later.'
-                : view === 'board'
-                  ? `${items.length} ${items.length === 1 ? 'piece' : 'pieces'} from your wardrobe`
-                  : 'Your own photos, arranged as they would be worn'}
+              {boardFailed
+                ? 'Could not style this board right now, so this is a quick preview. Try again later.'
+                : `${items.length} ${items.length === 1 ? 'piece' : 'pieces'} from your wardrobe`}
             </Text>
           ) : null}
-          {!compact && lookReady && hasOuterwear ? (
-            <View style={styles.tip}>
-              <Text style={styles.tipText}>
-                <Text style={styles.tipLabel}>Tip: </Text>
-                Jackets and cardigans are shown worn open. If a hoodie or pullover shows an open
-                front, change its category from Outerwear to Tops.
-              </Text>
-            </View>
-          ) : null}
+        </View>
+      ) : (
+        <View style={[styles.mannequinCard, compact && styles.mannequinCardCompact]}>
+          <Text style={[styles.mannequinTitle, compact && styles.mannequinTitleCompact]}>
+            Universal mannequin preview unavailable
+          </Text>
+          <Text style={styles.mannequinHint}>
+            No validated headless, gender-neutral dress-form asset or configured try-on worker is available.
+            The supplied mannequin is human-shaped, so it is not shown. No AI fitting is being claimed.
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setView('board')}
+            style={styles.secondaryButton}
+          >
+            <Text style={styles.secondaryButtonText}>View complete outfit board</Text>
+          </Pressable>
         </View>
       )}
     </View>
@@ -295,10 +271,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     letterSpacing: 0.3,
   },
-  pieceCount: {
-    color: authPalette.muted,
-    fontSize: 9,
-  },
   empty: {
     color: authPalette.muted,
     fontSize: 13,
@@ -307,16 +279,7 @@ const styles = StyleSheet.create({
   },
   composition: {
     alignItems: 'center',
-  },
-  body: {
-    aspectRatio: 0.5,
-    backgroundColor: '#ECECEC',
-    borderRadius: 18,
-    overflow: 'hidden',
-    width: '82%',
-  },
-  bodyCompact: {
-    width: '62%',
+    width: '100%',
   },
   hidden: {
     display: 'none',
@@ -358,24 +321,49 @@ const styles = StyleSheet.create({
     color: authPalette.muted,
     fontSize: 12,
   },
-  tip: {
-    backgroundColor: 'rgba(255,255,255,0.75)',
-    borderRadius: 12,
-    marginTop: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+  mannequinCard: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.84)',
+    borderRadius: 18,
+    gap: 10,
+    paddingHorizontal: 18,
+    paddingVertical: 22,
     width: '100%',
   },
-  tipText: {
+  mannequinCardCompact: {
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 14,
+  },
+  mannequinTitle: {
     color: authPalette.charcoal,
+    fontSize: 15,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  mannequinTitleCompact: {
+    fontSize: 13,
+  },
+  mannequinHint: {
+    color: authPalette.muted,
     fontSize: 12,
     lineHeight: 17,
+    textAlign: 'center',
   },
-  tipLabel: {
-    fontWeight: '700',
+  secondaryButton: {
+    backgroundColor: 'rgba(42,38,34,0.08)',
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  secondaryButtonText: {
+    color: authPalette.charcoal,
+    fontSize: 13,
+    fontWeight: '600',
   },
   boardImage: {
     backgroundColor: '#F6F2EC',
+    borderRadius: 18,
     width: '100%',
   },
   viewToggle: {
@@ -400,29 +388,24 @@ const styles = StyleSheet.create({
   viewChipTextActive: {
     color: '#FFFFFF',
   },
-  lookImage: {
-    aspectRatio: 0.75,
-    backgroundColor: '#ECECEC',
-  },
-  primaryRow: {
-    alignItems: 'flex-end',
+  fallbackGrid: {
+    alignItems: 'stretch',
     flexDirection: 'row',
     flexWrap: 'wrap',
-    justifyContent: 'center',
-    width: '100%',
-  },
-  accentRow: {
-    alignItems: 'flex-end',
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    marginTop: 1,
+    justifyContent: 'space-between',
+    rowGap: 10,
     width: '100%',
   },
   piece: {
     alignItems: 'center',
-    justifyContent: 'flex-end',
-    paddingHorizontal: 2,
+    backgroundColor: '#FDFBF8',
+    borderColor: '#E5DCD2',
+    borderRadius: 12,
+    borderWidth: 1,
+    justifyContent: 'center',
+    overflow: 'hidden',
+    paddingHorizontal: 6,
+    paddingVertical: 6,
   },
   pieceCompact: {
     paddingHorizontal: 1,
@@ -454,7 +437,7 @@ const styles = StyleSheet.create({
   },
   caption: {
     color: authPalette.muted,
-    fontSize: 8,
+    fontSize: 10,
     marginTop: 7,
     textAlign: 'center',
   },

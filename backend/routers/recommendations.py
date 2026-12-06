@@ -106,6 +106,8 @@ def _wardrobe_items(rows: list[tuple[ClothingItem, str]]):
             model_label=getattr(item, "ModelLabel", None),
             busy=float(busy),
             formality=user_formality if user_formality is not None else int(auto_formality),
+            db_color=getattr(item, "Color", None),
+            style_name=getattr(item, "Style", None),
         )
 
     for item, category_name in rows:

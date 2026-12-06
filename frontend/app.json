@@ -60,7 +60,11 @@
         "asyncRoutes": {
           "web": true
         }
+      },
+      "eas": {
+        "projectId": "1b6847ab-078b-4aa6-8459-364f004788fd"
       }
-    }
+    },
+    "owner": "sabahat_abbas"
   }
 }

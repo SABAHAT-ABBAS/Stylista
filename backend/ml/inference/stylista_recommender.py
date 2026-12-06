@@ -42,7 +42,11 @@ def role_of(label):
     for key, role in (("sherwani", "m_sherwani"), ("nehru", "m_jacket"), ("lehenga", "lehenga"),
                       ("saree", "saree"), ("sari", "saree"), ("gown", "gown"), ("dupatta", "dupatta"),
                       ("blouse", "blouse"), ("petticoat", "petticoat"), ("palazzo", "bottom_palazzo"),
-                      ("dhoti", "bottom_dhoti"), ("legging", "bottom_salwar"), ("salwar", "bottom_salwar")):
+                      ("dhoti", "bottom_dhoti"), ("legging", "bottom_salwar"), ("salwar", "bottom_salwar"),
+                      ("shalwar_kameez", "suit_desi"), ("traditional", "suit_desi"),
+                      ("hijab", "hijab"), ("scarf", "hijab"),
+                      ("bag", "bag"), ("purse", "bag"), ("clutch", "bag"), ("handbag", "bag"),
+                      ("accessor", "accessory"), ("jewel", "accessory"), ("watch", "accessory")):
         if key in l:
             return role
     return None
@@ -175,7 +179,9 @@ LABEL_NAMES = [("graphic", "graphic tee"), ("tees", "tee"), ("blouses", "blouse/
                ("women_leggings", "leggings"), ("mojari", "khussa/mojari"), ("nehru", "waistcoat/Nehru jacket"),
                ("sherwani", "sherwani"), ("kurta", "kurta"), ("lehenga", "lehenga"), ("saree", "saree"),
                ("gown", "gown"), ("dupatta", "dupatta"), ("blouse", "blouse"), ("petticoat", "petticoat"),
-               ("palazzo", "palazzo"), ("dhoti", "dhoti pants"), ("salwar", "shalwar")]
+               ("palazzo", "palazzo"), ("dhoti", "dhoti pants"), ("salwar", "shalwar"),
+               ("shalwar_kameez", "shalwar kameez"), ("hijab", "hijab"), ("bag", "bag"),
+               ("accessor", "accessory"), ("shoe", "shoes")]
 
 def piece(item):
     l = str(item["label"]).lower().replace("-", "_")

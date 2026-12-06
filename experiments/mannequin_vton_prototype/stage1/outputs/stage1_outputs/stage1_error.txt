@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "/kaggle/src/script.py", line 718, in <module>
+    main()
+    ~~~~^^
+  File "/kaggle/src/script.py", line 400, in main
+    import onnxruntime as ort
+ModuleNotFoundError: No module named 'onnxruntime'

@@ -75,6 +75,8 @@ class WardrobeItem:
     model_label: str | None = None  # fine V4 classifier class, e.g. "women_kurta"
     busy: float = 0.3  # 0 plain .. 1 heavily patterned
     formality: int = 0  # 0 casual, 1 semi-formal, 2 festive, 3 bridal
+    db_color: str | None = None
+    style_name: str | None = None
 
 
 @dataclass
@@ -143,6 +145,13 @@ CATEGORY_ROLE_LABEL: dict[str, tuple[str, str]] = {
     "palazzo": ("bottom_palazzo", "palazzos"),
     "suit": ("m_suit", "MEN-Suiting"),
     "hijab": ("hijab", "hijab"),
+    "scarf": ("hijab", "hijab"),
+    "scarves": ("hijab", "hijab"),
+    "bags": ("bag", "bags"),
+    "bag": ("bag", "bags"),
+    "accessories": ("accessory", "accessories"),
+    "accessory": ("accessory", "accessories"),
+    "traditional wear": ("suit_desi", "shalwar kameez"),
 }
 
 _EXTRA_TEMPLATES = [

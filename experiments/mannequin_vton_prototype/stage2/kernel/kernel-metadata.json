@@ -1,0 +1,17 @@
+{
+  "id": "rohanmunir16/stylista-vton-stage-2-layering-eval",
+  "title": "Stylista VTON Stage 2 Layering Eval",
+  "code_file": "stage2_multilayer_vton.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": "true",
+  "enable_gpu": "true",
+  "enable_tpu": "false",
+  "enable_internet": "true",
+  "dataset_sources": [
+    "rohanmunir16/stylista-vton-stage2-multilayer-inputs"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}

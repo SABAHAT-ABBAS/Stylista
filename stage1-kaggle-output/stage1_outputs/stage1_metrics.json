@@ -1,0 +1,95 @@
+{
+  "stage": "Stage 1 \u2014 Basic Mannequin Compatibility",
+  "model": "fashn-ai/fashn-vton-1.5 (Apache-2.0)",
+  "environment": {
+    "python": "3.13.16 (main, Oct  1 2026, 15:40:24) [GCC 13.3.0]",
+    "torch": "2.11.0+cu130",
+    "cuda_available": true,
+    "cuda_version": "13.0",
+    "gpu_name": "Tesla T4",
+    "gpu_count": 2,
+    "gpu_total_vram_mb": 14911.7,
+    "bf16_supported": true
+  },
+  "steps": {
+    "installed_deps": [
+      "safetensors>=0.3.0",
+      "huggingface_hub>=0.20.0",
+      "pillow>=9.0.0",
+      "numpy>=1.21.0",
+      "opencv-python>=4.5.0",
+      "tqdm>=4.65.0",
+      "einops>=0.6.0",
+      "onnxruntime-gpu>=1.14.0",
+      "matplotlib>=3.5.0",
+      "fashn-human-parser>=0.1.1"
+    ],
+    "install_and_download_sec": 86.1,
+    "pipeline_load": {
+      "duration_sec": 13.28,
+      "vram": {
+        "allocated_mb": 2109.5,
+        "reserved_mb": 3996.0,
+        "max_allocated_mb": 3727.8,
+        "max_reserved_mb": 3996.0
+      },
+      "pipeline_dtype": "unknown",
+      "pipeline_device": "cuda"
+    },
+    "dwpose_verification": {
+      "verified": false,
+      "pipeline_attrs": [
+        "CATEGORY_TO_LABEL",
+        "_sample",
+        "_setup_hp_model",
+        "_setup_pose_model",
+        "_setup_tryon_model",
+        "_validate_weights",
+        "device",
+        "hp_model",
+        "inference_dtype",
+        "logger",
+        "pose_model",
+        "pre_resize",
+        "resize_pad_fn",
+        "tryon_model",
+        "weights_dir"
+      ],
+      "detector_attr": "pose_model",
+      "error": "AttributeError: 'Image' object has no attribute 'shape'",
+      "traceback": "Traceback (most recent call last):\n  File \"/kaggle/src/script.py\", line 190, in main\n    pose_out = pose_detector(mannequin_img)\n  File \"/usr/local/lib/python3.13/dist-packages/torch/utils/_contextlib.py\", line 124, in decorate_context\n    return func(*args, **kwargs)\n  File \"/kaggle/working/fashn-vton-1.5/src/fashn_vton/dwpose/dwpose.py\", line 98, in __call__\n    H, W, C = oriImg.shape\n              ^^^^^^^^^^^^\nAttributeError: 'Image' object has no attribute 'shape'. Did you mean: 'save'?\n"
+    },
+    "shirt_only_tryon": {
+      "category": "tops",
+      "garment_photo_type": "flat-lay",
+      "duration_sec": 395.02,
+      "output_size": [
+        576,
+        771
+      ],
+      "vram": {
+        "allocated_mb": 2118.6,
+        "reserved_mb": 12188.0,
+        "max_allocated_mb": 11161.4,
+        "max_reserved_mb": 12188.0
+      },
+      "output_file": "02_shirt_tryon.png"
+    },
+    "trousers_only_tryon": {
+      "category": "bottoms",
+      "garment_photo_type": "flat-lay",
+      "duration_sec": 386.41,
+      "output_size": [
+        576,
+        771
+      ],
+      "vram": {
+        "allocated_mb": 2118.6,
+        "reserved_mb": 12188.0,
+        "max_allocated_mb": 11161.4,
+        "max_reserved_mb": 12188.0
+      },
+      "output_file": "03_trousers_tryon.png"
+    }
+  }
+}

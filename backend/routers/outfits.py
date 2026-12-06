@@ -14,6 +14,11 @@ from models.outfit import Outfit, outfit_items, outfit_occasions
 from models.user import User
 from schemas.clothing import ClothingItemResponse
 from schemas.outfit import (
+    GenerateOutfitsRequest,
+    GenerateOutfitsResponse,
+    GeneratedOutfitEntry,
+    OutfitAIEditRequest,
+    OutfitAIEditResponse,
     OutfitCompatibilityRequest,
     OutfitCompatibilityResponse,
     OutfitOccasion,
@@ -292,6 +297,146 @@ def predict_outfit_compatibility(
         ) from exc
 
     return OutfitCompatibilityResponse(**result)
+
+
+def _hydrate_generated_entry(
+    db: Session,
+    entry: dict,
+    rows_by_id: dict[int, tuple[ClothingItem, str]],
+    request: Request,
+) -> GeneratedOutfitEntry:
+    hydrated_items = [
+        _item_response(db, rows_by_id[item_id][0], rows_by_id[item_id][1], request)
+        for item_id in entry["item_ids"]
+        if item_id in rows_by_id
+    ]
+    return GeneratedOutfitEntry(**entry, items=hydrated_items)
+
+
+@router.post("/generate", response_model=GenerateOutfitsResponse)
+def generate_outfits_for_selection(
+    payload: GenerateOutfitsRequest,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> GenerateOutfitsResponse:
+    selected_ids = list(dict.fromkeys(payload.selected_item_ids))
+    _owned_items(db, selected_ids, current_user.UserId)
+
+    from routers.recommendations import (
+        _feedback_profile,
+        _ml_unavailable,
+        _user_items,
+        _wardrobe_items,
+    )
+
+    rows = _user_items(db, current_user.UserId)
+    rows_by_id = {item.ItemId: (item, cat_name) for item, cat_name in rows}
+
+    try:
+        from inference.clip_inference import ClipInferenceError, extract_text_embeddings
+        from inference.color_inference import ColorInferenceError
+        from inference.outfit_generator import generate_outfits_from_selection
+        from inference.predictor import PredictionError, predict
+
+        wardrobe_items, skipped = _wardrobe_items(rows)
+        missing_photo_selected = [i for i in selected_ids if i in skipped]
+        if len(missing_photo_selected) == len(selected_ids):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Selected clothing items need uploaded photos for AI outfit generation.",
+            )
+        result = generate_outfits_from_selection(
+            selected_ids,
+            wardrobe_items,
+            predict,
+            occasion=payload.occasion,
+            feedback=_feedback_profile(db, current_user.UserId),
+            text_embedder=extract_text_embeddings,
+            max_results=payload.max_results,
+        )
+    except HTTPException:
+        raise
+    except (ClipInferenceError, ColorInferenceError, PredictionError) as exc:
+        raise _ml_unavailable(exc) from exc
+
+    hydrated_outfits = [
+        _hydrate_generated_entry(db, entry, rows_by_id, request)
+        for entry in result["outfits"]
+    ]
+    return GenerateOutfitsResponse(
+        outfits=hydrated_outfits,
+        selected_item_ids=result["selected_item_ids"],
+        message=result["message"],
+        missing_categories=result["missing_categories"],
+        candidates_checked=result["candidates_checked"],
+        skipped_item_ids=skipped,
+        occasion=payload.occasion,
+    )
+
+
+@router.post("/ai-edit", response_model=OutfitAIEditResponse)
+def ai_edit_outfit(
+    payload: OutfitAIEditRequest,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> OutfitAIEditResponse:
+    current_ids = list(dict.fromkeys(payload.current_item_ids))
+    locked_ids = list(dict.fromkeys(payload.locked_item_ids))
+    _owned_items(db, list(dict.fromkeys([*current_ids, *locked_ids])), current_user.UserId)
+
+    from routers.recommendations import (
+        _feedback_profile,
+        _ml_unavailable,
+        _user_items,
+        _wardrobe_items,
+    )
+
+    rows = _user_items(db, current_user.UserId)
+    rows_by_id = {item.ItemId: (item, cat_name) for item, cat_name in rows}
+
+    try:
+        from inference.clip_inference import ClipInferenceError
+        from inference.color_inference import ColorInferenceError
+        from inference.outfit_editor import edit_outfit_with_instruction
+        from inference.predictor import PredictionError, predict
+
+        wardrobe_items, skipped = _wardrobe_items(rows)
+        if any(item_id in skipped for item_id in current_ids):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Every item in the current outfit needs an uploaded photo to edit with Stylista.",
+            )
+        result = edit_outfit_with_instruction(
+            current_ids,
+            payload.instruction,
+            wardrobe_items,
+            predict,
+            locked_item_ids=locked_ids,
+            occasion=payload.occasion,
+            feedback=_feedback_profile(db, current_user.UserId),
+        )
+    except HTTPException:
+        raise
+    except (ClipInferenceError, ColorInferenceError, PredictionError) as exc:
+        raise _ml_unavailable(exc) from exc
+
+    outfit_entry = (
+        _hydrate_generated_entry(db, result["outfit"], rows_by_id, request)
+        if result["outfit"] is not None
+        else None
+    )
+    return OutfitAIEditResponse(
+        modified=result["modified"],
+        status=result["status"],
+        message=result["message"],
+        intent=result["intent"],
+        outfit=outfit_entry,
+        added_item_ids=result["added_item_ids"],
+        removed_item_ids=result["removed_item_ids"],
+        preserved_item_ids=result["preserved_item_ids"],
+    )
 
 
 @router.get("/{outfit_id}", response_model=OutfitResponse)

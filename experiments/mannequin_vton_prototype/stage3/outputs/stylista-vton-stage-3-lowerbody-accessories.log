@@ -1,0 +1,312 @@
+[{"stream_name":"stdout","time":10.991083983,"data":"Using INPUT_DIR: /kaggle/input/datasets/rohanmunir16/stylista-vton-stage3-lowerbody-inputs\n"}
+,{"stream_name":"stdout","time":13.041926055,"data":"+ git clone --depth 1 https://github.com/fashn-AI/fashn-vton-1.5.git /tmp/fashn-vton-1.5\n"}
+,{"stream_name":"stderr","time":13.096280904,"data":"Cloning into '/tmp/fashn-vton-1.5'...\n"}
+,{"stream_name":"stdout","time":14.007226676,"data":"+ /usr/bin/python3 -m pip install -q safetensors\u003e=0.3.0 huggingface_hub\u003e=0.20.0 pillow\u003e=9.0.0 numpy\u003e=1.21.0 opencv-python\u003e=4.5.0 tqdm\u003e=4.65.0 einops\u003e=0.6.0 onnxruntime-gpu\u003e=1.14.0 matplotlib\u003e=3.5.0 fashn-human-parser\u003e=0.1.1\n"}
+,{"stream_name":"stdout","time":27.381348643,"data":"+ /usr/bin/python3 -m pip install -q --no-deps -e /tmp/fashn-vton-1.5\n"}
+,{"stream_name":"stdout","time":32.325807237,"data":"+ /usr/bin/python3 /tmp/fashn-vton-1.5/scripts/download_weights.py --weights-dir /tmp/fashn_weights\n"}
+,{"stream_name":"stderr","time":33.325373538,"data":"Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.\n"}
+,{"stream_name":"stdout","time":82.939890427,"data":"\n"}
+,{"stream_name":"stdout","time":82.939928832,"data":"Downloading weights to: /tmp/fashn_weights\n"}
+,{"stream_name":"stdout","time":82.939934099,"data":"\n"}
+,{"stream_name":"stdout","time":82.939938294,"data":"Downloading TryOnModel weights...\n"}
+,{"stream_name":"stdout","time":82.939942753,"data":"  Saved to: /tmp/fashn_weights/model.safetensors\n"}
+,{"stream_name":"stdout","time":82.939948047,"data":"\n"}
+,{"stream_name":"stdout","time":82.939953029,"data":"Downloading DWPose/yolox_l.onnx...\n"}
+,{"stream_name":"stdout","time":82.939958026,"data":"  Saved to: /tmp/fashn_weights/dwpose/yolox_l.onnx\n"}
+,{"stream_name":"stdout","time":82.939962944,"data":"Downloading DWPose/dw-ll_ucoco_384.onnx...\n"}
+,{"stream_name":"stdout","time":82.939967223,"data":"  Saved to: /tmp/fashn_weights/dwpose/dw-ll_ucoco_384.onnx\n"}
+,{"stream_name":"stdout","time":82.939972317,"data":"\n"}
+,{"stream_name":"stdout","time":82.939976907,"data":"Downloading FashnHumanParser weights...\n"}
+,{"stream_name":"stderr","time":83.321438447,"data":"\rLoading weights:   0%|          | 0/930 [00:00\u003c?, ?it/s]\rLoading weights:  28%|██▊       | 256/930 [00:00\u003c00:00, 2558.19it/s]\rLoading weights:  55%|█████▌    | 512/930 [00:00\u003c00:00, 2447.25it/s]\rLoading weights:  82%|████████▏ | 758/930 [00:00\u003c00:00, 2409.66it/s]\rLoading weights: 100%|██████████| 930/930 [00:00\u003c00:00, 2442.79it/s]\n"}
+,{"stream_name":"stdout","time":83.361382404,"data":"  Cached in HuggingFace hub cache\n"}
+,{"stream_name":"stdout","time":83.361407244,"data":"\n"}
+,{"stream_name":"stdout","time":83.361413247,"data":"Download complete!\n"}
+,{"stream_name":"stdout","time":83.361418434,"data":"\n"}
+,{"stream_name":"stdout","time":83.361422774,"data":"Weights directory structure:\n"}
+,{"stream_name":"stdout","time":83.361427198,"data":"    /tmp/fashn_weights/\n"}
+,{"stream_name":"stdout","time":83.361431532,"data":"    ├── model.safetensors\n"}
+,{"stream_name":"stdout","time":83.361436917,"data":"    └── dwpose/\n"}
+,{"stream_name":"stdout","time":83.361443088,"data":"        ├── yolox_l.onnx\n"}
+,{"stream_name":"stdout","time":83.36146937,"data":"        └── dw-ll_ucoco_384.onnx\n"}
+,{"stream_name":"stdout","time":83.36148978,"data":"\n"}
+,{"stream_name":"stdout","time":83.361495759,"data":"Usage:\n"}
+,{"stream_name":"stdout","time":83.36150142,"data":"    from fashn_vton import TryOnPipeline\n"}
+,{"stream_name":"stdout","time":83.361520201,"data":"    pipeline = TryOnPipeline(weights_dir=\"/tmp/fashn_weights\")\n"}
+,{"stream_name":"stdout","time":83.361524806,"data":"\n"}
+,{"stream_name":"stderr","time":94.205169851,"data":"\u001b[0mTryOnPipeline - INFO - Using device: cuda\u001b[0m\n"}
+,{"stream_name":"stderr","time":94.432691723,"data":"\u001b[0mTryOnPipeline - INFO - Using dtype: torch.bfloat16\u001b[0m\n"}
+,{"stream_name":"stderr","time":94.432756355,"data":"\u001b[0mTryOnPipeline - INFO - Loading TryOnModel from /tmp/fashn_weights/model.safetensors\u001b[0m\n"}
+,{"stream_name":"stderr","time":104.268341952,"data":"\u001b[0mTryOnPipeline - INFO - TryOnModel loaded\u001b[0m\n"}
+,{"stream_name":"stderr","time":104.268906996,"data":"\u001b[0mTryOnPipeline - INFO - Loading DWPose from /tmp/fashn_weights/dwpose\u001b[0m\n"}
+,{"stream_name":"stderr","time":104.446846073,"data":"\u001b[0;93m2026-12-05 19:52:45.018706093 [W:onnxruntime:Default, onnxruntime_pybind_state.cc:824 operator()] No registered plugin EP device found for 'CUDAExecutionProvider' with device_id=0\u001b[m\n"}
+,{"stream_name":"stderr","time":105.764632291,"data":"\u001b[0;93m2026-12-05 19:52:46.336552292 [W:onnxruntime:Default, onnxruntime_pybind_state.cc:824 operator()] No registered plugin EP device found for 'CUDAExecutionProvider' with device_id=0\u001b[m\n"}
+,{"stream_name":"stderr","time":105.819001837,"data":"\u001b[0;93m2026-12-05 19:52:46.390831821 [W:onnxruntime:, session_state.cc:1618 VerifyEachNodeIsAssignedToAnEp] Some nodes were not assigned to the preferred execution providers which may or may not have an negative impact on performance. e.g. ORT explicitly assigns shape related ops to CPU to improve perf.\u001b[m\n"}
+,{"stream_name":"stderr","time":105.819062591,"data":"\u001b[0;93m2026-12-05 19:52:46.390864627 [W:onnxruntime:, session_state.cc:1620 VerifyEachNodeIsAssignedToAnEp] Rerunning with verbose output on a non-minimal build will show node assignments.\u001b[m\n"}
+,{"stream_name":"stderr","time":105.862970551,"data":"\u001b[0mTryOnPipeline - INFO - DWPose loaded\u001b[0m\n"}
+,{"stream_name":"stderr","time":105.86299865,"data":"\u001b[0mTryOnPipeline - INFO - Loading FashnHumanParser\u001b[0m\n"}
+,{"stream_name":"stderr","time":106.706997948,"data":"\rLoading weights:   0%|          | 0/930 [00:00\u003c?, ?it/s]\rLoading weights:  26%|██▌       | 241/930 [00:00\u003c00:00, 2405.67it/s]\rLoading weights:  52%|█████▏    | 482/930 [00:00\u003c00:00, 2382.43it/s]\rLoading weights:  78%|███████▊  | 721/930 [00:00\u003c00:00, 2376.07it/s]\rLoading weights: 100%|██████████| 930/930 [00:00\u003c00:00, 2380.71it/s]\n"}
+,{"stream_name":"stderr","time":106.852495782,"data":"\u001b[0mTryOnPipeline - INFO - FashnHumanParser loaded\u001b[0m\n"}
+,{"stream_name":"stdout","time":106.994216499,"data":"Pipeline loaded in FP16: {\n"}
+,{"stream_name":"stdout","time":106.994266686,"data":"  \"duration_sec\": 12.79,\n"}
+,{"stream_name":"stdout","time":106.994279271,"data":"  \"actual_inference_dtype\": \"torch.float16\",\n"}
+,{"stream_name":"stdout","time":106.994283596,"data":"  \"model_param_dtypes\": [\n"}
+,{"stream_name":"stdout","time":106.99428758,"data":"    \"torch.float16\"\n"}
+,{"stream_name":"stdout","time":106.994291489,"data":"  ],\n"}
+,{"stream_name":"stdout","time":106.994295219,"data":"  \"vram\": {\n"}
+,{"stream_name":"stdout","time":106.994299559,"data":"    \"allocated_mb\": 2109.5,\n"}
+,{"stream_name":"stdout","time":106.994303948,"data":"    \"reserved_mb\": 2292.0,\n"}
+,{"stream_name":"stdout","time":106.994307668,"data":"    \"max_allocated_mb\": 3727.8,\n"}
+,{"stream_name":"stdout","time":106.994311642,"data":"    \"max_reserved_mb\": 3996.0\n"}
+,{"stream_name":"stdout","time":106.99432766,"data":"  }\n"}
+,{"stream_name":"stdout","time":106.994332183,"data":"}\n"}
+,{"stream_name":"stderr","time":113.877138324,"data":"\u001b[0mTryOnPipeline - INFO - Running inference with 30 timesteps...\u001b[0m\n"}
+,{"stream_name":"stderr","time":176.679889082,"data":"\rSampling:   0%|          | 0/30 [00:00\u003c?, ?it/s]\rSampling:   3%|▎         | 1/30 [00:01\u003c00:29,  1.02s/it]\rSampling:   7%|▋         | 2/30 [00:03\u003c00:45,  1.62s/it]\rSampling:  10%|█         | 3/30 [00:05\u003c00:49,  1.81s/it]\rSampling:  13%|█▎        | 4/30 [00:07\u003c00:49,  1.91s/it]\rSampling:  17%|█▋        | 5/30 [00:09\u003c00:49,  1.96s/it]\rSampling:  20%|██        | 6/30 [00:11\u003c00:47,  2.00s/it]\rSampling:  23%|██▎       | 7/30 [00:13\u003c00:46,  2.02s/it]\rSampling:  27%|██▋       | 8/30 [00:15\u003c00:44,  2.03s/it]\rSampling:  30%|███       | 9/30 [00:17\u003c00:42,  2.05s/it]\rSampling:  33%|███▎      | 10/30 [00:19\u003c00:41,  2.06s/it]\rSampling:  37%|███▋      | 11/30 [00:21\u003c00:39,  2.08s/it]\rSampling:  40%|████      | 12/30 [00:23\u003c00:37,  2.09s/it]\rSampling:  43%|████▎     | 13/30 [00:25\u003c00:35,  2.10s/it]\rSampling:  47%|████▋     | 14/30 [00:28\u003c00:33,  2.11s/it]\rSampling:  50%|█████     | 15/30 [00:30\u003c00:31,  2.12s/it]\rSampling:  53%|█████▎    | 16/30 [00:32\u003c00:29,  2.12s/it]\rSampling:  57%|█████▋    | 17/30 [00:34\u003c00:27,  2.13s/it]\rSampling:  60%|██████    | 18/30 [00:36\u003c00:25,  2.13s/it]\rSampling:  63%|██████▎   | 19/30 [00:38\u003c00:23,  2.14s/it]\rSampling:  67%|██████▋   | 20/30 [00:40\u003c00:21,  2.14s/it]\rSampling:  70%|███████   | 21/30 [00:43\u003c00:19,  2.14s/it]\rSampling:  73%|███████▎  | 22/30 [00:45\u003c00:17,  2.15s/it]\rSampling:  77%|███████▋  | 23/30 [00:47\u003c00:15,  2.16s/it]\rSampling:  80%|████████  | 24/30 [00:49\u003c00:12,  2.16s/it]\rSampling:  83%|████████▎ | 25/30 [00:51\u003c00:10,  2.17s/it]\rSampling:  87%|████████▋ | 26/30 [00:53\u003c00:08,  2.17s/it]\rSampling:  90%|█████████ | 27/30 [00:56\u003c00:06,  2.18s/it]\rSampling:  93%|█████████▎| 28/30 [00:58\u003c00:04,  2.19s/it]\rSampling:  97%|█████████▋| 29/30 [01:00\u003c00:02,  2.20s/it]\rSampling: 100%|██████████| 30/30 [01:02\u003c00:00,  2.20s/it]\rSampling: 100%|██████████| 30/30 [01:02\u003c00:00,  2.09s/it]\n"}
+,{"stream_name":"stderr","time":178.450453514,"data":"\u001b[0mTryOnPipeline - INFO - Generated 1 images\u001b[0m\n"}
+,{"stream_name":"stdout","time":178.632043267,"data":"Completed P1_shirt_then_jacket: {\n"}
+,{"stream_name":"stdout","time":178.632070352,"data":"  \"status\": \"success\",\n"}
+,{"stream_name":"stdout","time":178.632076158,"data":"  \"track\": \"genuine_vton\",\n"}
+,{"stream_name":"stdout","time":178.632081812,"data":"  \"description\": \"Intermediate upper-body stack: Reused R1 (Shirt 3042) -\u003e Open Denim Jacket (3076)\",\n"}
+,{"stream_name":"stdout","time":178.632087756,"data":"  \"category\": \"tops\",\n"}
+,{"stream_name":"stdout","time":178.632092585,"data":"  \"garment_photo_type\": \"flat-lay\",\n"}
+,{"stream_name":"stdout","time":178.632097705,"data":"  \"actual_dtype\": \"torch.float16\",\n"}
+,{"stream_name":"stdout","time":178.632102459,"data":"  \"model_param_dtypes\": [\n"}
+,{"stream_name":"stdout","time":178.632107383,"data":"    \"torch.float16\"\n"}
+,{"stream_name":"stdout","time":178.63211251,"data":"  ],\n"}
+,{"stream_name":"stdout","time":178.632117128,"data":"  \"num_timesteps\": 30,\n"}
+,{"stream_name":"stdout","time":178.632121751,"data":"  \"guidance_scale\": 1.5,\n"}
+,{"stream_name":"stdout","time":178.632138523,"data":"  \"seed\": 42,\n"}
+,{"stream_name":"stdout","time":178.632142524,"data":"  \"total_duration_sec\": 71.12,\n"}
+,{"stream_name":"stdout","time":178.632146376,"data":"  \"sampling_duration_sec\": 64.57,\n"}
+,{"stream_name":"stdout","time":178.632150053,"data":"  \"preprocess_duration_sec\": 6.55,\n"}
+,{"stream_name":"stdout","time":178.632154299,"data":"  \"output_size\": [\n"}
+,{"stream_name":"stdout","time":178.632158807,"data":"    576,\n"}
+,{"stream_name":"stdout","time":178.632162265,"data":"    771\n"}
+,{"stream_name":"stdout","time":178.63216587,"data":"  ],\n"}
+,{"stream_name":"stdout","time":178.632169539,"data":"  \"pixel_min\": 9,\n"}
+,{"stream_name":"stdout","time":178.632173762,"data":"  \"pixel_max\": 251,\n"}
+,{"stream_name":"stdout","time":178.63217758,"data":"  \"pixel_mean\": 210.78,\n"}
+,{"stream_name":"stdout","time":178.632181358,"data":"  \"vram\": {\n"}
+,{"stream_name":"stdout","time":178.632184906,"data":"    \"allocated_mb\": 2118.6,\n"}
+,{"stream_name":"stdout","time":178.632188858,"data":"    \"reserved_mb\": 3686.0,\n"}
+,{"stream_name":"stdout","time":178.632192885,"data":"    \"max_allocated_mb\": 3026.9,\n"}
+,{"stream_name":"stdout","time":178.632196566,"data":"    \"max_reserved_mb\": 3686.0\n"}
+,{"stream_name":"stdout","time":178.632200978,"data":"  },\n"}
+,{"stream_name":"stdout","time":178.632204684,"data":"  \"warnings\": [],\n"}
+,{"stream_name":"stdout","time":178.632208516,"data":"  \"errors\": [],\n"}
+,{"stream_name":"stdout","time":178.632212514,"data":"  \"output_file\": \"03a_vton_shirt_then_jacket.png\"\n"}
+,{"stream_name":"stdout","time":178.632216256,"data":"}\n"}
+,{"stream_name":"stderr","time":179.186320867,"data":"\u001b[0mTryOnPipeline - INFO - Running inference with 30 timesteps...\u001b[0m\n"}
+,{"stream_name":"stderr","time":245.740266274,"data":"\rSampling:   0%|          | 0/30 [00:00\u003c?, ?it/s]\rSampling:   3%|▎         | 1/30 [00:00\u003c00:14,  2.05it/s]\rSampling:   7%|▋         | 2/30 [00:02\u003c00:42,  1.52s/it]\rSampling:  10%|█         | 3/30 [00:04\u003c00:50,  1.86s/it]\rSampling:  13%|█▎        | 4/30 [00:07\u003c00:52,  2.01s/it]\rSampling:  17%|█▋        | 5/30 [00:09\u003c00:52,  2.10s/it]\rSampling:  20%|██        | 6/30 [00:11\u003c00:51,  2.16s/it]\rSampling:  23%|██▎       | 7/30 [00:14\u003c00:50,  2.20s/it]\rSampling:  27%|██▋       | 8/30 [00:16\u003c00:49,  2.24s/it]\rSampling:  30%|███       | 9/30 [00:18\u003c00:47,  2.26s/it]\rSampling:  33%|███▎      | 10/30 [00:21\u003c00:45,  2.28s/it]\rSampling:  37%|███▋      | 11/30 [00:23\u003c00:43,  2.29s/it]\rSampling:  40%|████      | 12/30 [00:25\u003c00:41,  2.31s/it]\rSampling:  43%|████▎     | 13/30 [00:28\u003c00:39,  2.31s/it]\rSampling:  47%|████▋     | 14/30 [00:30\u003c00:37,  2.32s/it]\rSampling:  50%|█████     | 15/30 [00:32\u003c00:34,  2.32s/it]\rSampling:  53%|█████▎    | 16/30 [00:34\u003c00:32,  2.31s/it]\rSampling:  57%|█████▋    | 17/30 [00:37\u003c00:29,  2.31s/it]\rSampling:  60%|██████    | 18/30 [00:39\u003c00:27,  2.30s/it]\rSampling:  63%|██████▎   | 19/30 [00:41\u003c00:25,  2.29s/it]\rSampling:  67%|██████▋   | 20/30 [00:44\u003c00:22,  2.29s/it]\rSampling:  70%|███████   | 21/30 [00:46\u003c00:20,  2.28s/it]\rSampling:  73%|███████▎  | 22/30 [00:48\u003c00:18,  2.28s/it]\rSampling:  77%|███████▋  | 23/30 [00:50\u003c00:15,  2.27s/it]\rSampling:  80%|████████  | 24/30 [00:53\u003c00:13,  2.26s/it]\rSampling:  83%|████████▎ | 25/30 [00:55\u003c00:11,  2.26s/it]\rSampling:  87%|████████▋ | 26/30 [00:57\u003c00:09,  2.25s/it]\rSampling:  90%|█████████ | 27/30 [00:59\u003c00:06,  2.25s/it]\rSampling:  93%|█████████▎| 28/30 [01:02\u003c00:04,  2.25s/it]\rSampling:  97%|█████████▋| 29/30 [01:04\u003c00:02,  2.24s/it]\rSampling: 100%|██████████| 30/30 [01:06\u003c00:00,  2.24s/it]\rSampling: 100%|██████████| 30/30 [01:06\u003c00:00,  2.22s/it]\n"}
+,{"stream_name":"stderr","time":247.504141479,"data":"\u001b[0mTryOnPipeline - INFO - Generated 1 images\u001b[0m\n"}
+,{"stream_name":"stdout","time":247.687051192,"data":"Completed P2_shirt_jacket_then_trousers: {\n"}
+,{"stream_name":"stdout","time":247.687084333,"data":"  \"status\": \"success\",\n"}
+,{"stream_name":"stdout","time":247.687088425,"data":"  \"track\": \"genuine_vton\",\n"}
+,{"stream_name":"stdout","time":247.687091256,"data":"  \"description\": \"Test 1B (Order 1: Tops-stack -\u003e Bottoms): P1 (Shirt+Jacket) -\u003e Blue Wide-Leg Jeans (3041)\",\n"}
+,{"stream_name":"stdout","time":247.687095533,"data":"  \"category\": \"bottoms\",\n"}
+,{"stream_name":"stdout","time":247.687114737,"data":"  \"garment_photo_type\": \"flat-lay\",\n"}
+,{"stream_name":"stdout","time":247.687119189,"data":"  \"actual_dtype\": \"torch.float16\",\n"}
+,{"stream_name":"stdout","time":247.68712373,"data":"  \"model_param_dtypes\": [\n"}
+,{"stream_name":"stdout","time":247.687127949,"data":"    \"torch.float16\"\n"}
+,{"stream_name":"stdout","time":247.687132258,"data":"  ],\n"}
+,{"stream_name":"stdout","time":247.687136306,"data":"  \"num_timesteps\": 30,\n"}
+,{"stream_name":"stdout","time":247.687140064,"data":"  \"guidance_scale\": 1.5,\n"}
+,{"stream_name":"stdout","time":247.687143854,"data":"  \"seed\": 42,\n"}
+,{"stream_name":"stdout","time":247.687147418,"data":"  \"total_duration_sec\": 68.62,\n"}
+,{"stream_name":"stdout","time":247.687151051,"data":"  \"sampling_duration_sec\": 68.32,\n"}
+,{"stream_name":"stdout","time":247.68716855,"data":"  \"preprocess_duration_sec\": 0.3,\n"}
+,{"stream_name":"stdout","time":247.687172062,"data":"  \"output_size\": [\n"}
+,{"stream_name":"stdout","time":247.687174581,"data":"    576,\n"}
+,{"stream_name":"stdout","time":247.687176988,"data":"    771\n"}
+,{"stream_name":"stdout","time":247.687179444,"data":"  ],\n"}
+,{"stream_name":"stdout","time":247.687181806,"data":"  \"pixel_min\": 9,\n"}
+,{"stream_name":"stdout","time":247.68718432,"data":"  \"pixel_max\": 251,\n"}
+,{"stream_name":"stdout","time":247.687186747,"data":"  \"pixel_mean\": 205.3,\n"}
+,{"stream_name":"stdout","time":247.68718921,"data":"  \"vram\": {\n"}
+,{"stream_name":"stdout","time":247.687191608,"data":"    \"allocated_mb\": 2118.6,\n"}
+,{"stream_name":"stdout","time":247.68719422,"data":"    \"reserved_mb\": 3686.0,\n"}
+,{"stream_name":"stdout","time":247.687196737,"data":"    \"max_allocated_mb\": 3026.9,\n"}
+,{"stream_name":"stdout","time":247.687199212,"data":"    \"max_reserved_mb\": 3686.0\n"}
+,{"stream_name":"stdout","time":247.6872024,"data":"  },\n"}
+,{"stream_name":"stdout","time":247.687229219,"data":"  \"warnings\": [],\n"}
+,{"stream_name":"stdout","time":247.687233894,"data":"  \"errors\": [],\n"}
+,{"stream_name":"stdout","time":247.687238003,"data":"  \"output_file\": \"03b_vton_shirt_jacket_then_trousers.png\"\n"}
+,{"stream_name":"stdout","time":247.687242264,"data":"}\n"}
+,{"stream_name":"stderr","time":248.21831888,"data":"\u001b[0mTryOnPipeline - INFO - Running inference with 30 timesteps...\u001b[0m\n"}
+,{"stream_name":"stderr","time":314.161971937,"data":"\rSampling:   0%|          | 0/30 [00:00\u003c?, ?it/s]\rSampling:   3%|▎         | 1/30 [00:00\u003c00:14,  2.07it/s]\rSampling:   7%|▋         | 2/30 [00:02\u003c00:42,  1.51s/it]\rSampling:  10%|█         | 3/30 [00:04\u003c00:49,  1.84s/it]\rSampling:  13%|█▎        | 4/30 [00:07\u003c00:51,  2.00s/it]\rSampling:  17%|█▋        | 5/30 [00:09\u003c00:52,  2.08s/it]\rSampling:  20%|██        | 6/30 [00:11\u003c00:51,  2.14s/it]\rSampling:  23%|██▎       | 7/30 [00:13\u003c00:49,  2.17s/it]\rSampling:  27%|██▋       | 8/30 [00:16\u003c00:48,  2.19s/it]\rSampling:  30%|███       | 9/30 [00:18\u003c00:46,  2.21s/it]\rSampling:  33%|███▎      | 10/30 [00:20\u003c00:44,  2.22s/it]\rSampling:  37%|███▋      | 11/30 [00:22\u003c00:42,  2.23s/it]\rSampling:  40%|████      | 12/30 [00:25\u003c00:40,  2.24s/it]\rSampling:  43%|████▎     | 13/30 [00:27\u003c00:38,  2.24s/it]\rSampling:  47%|████▋     | 14/30 [00:29\u003c00:35,  2.25s/it]\rSampling:  50%|█████     | 15/30 [00:31\u003c00:33,  2.25s/it]\rSampling:  53%|█████▎    | 16/30 [00:34\u003c00:31,  2.26s/it]\rSampling:  57%|█████▋    | 17/30 [00:36\u003c00:29,  2.26s/it]\rSampling:  60%|██████    | 18/30 [00:38\u003c00:27,  2.26s/it]\rSampling:  63%|██████▎   | 19/30 [00:41\u003c00:24,  2.26s/it]\rSampling:  67%|██████▋   | 20/30 [00:43\u003c00:22,  2.27s/it]\rSampling:  70%|███████   | 21/30 [00:45\u003c00:20,  2.27s/it]\rSampling:  73%|███████▎  | 22/30 [00:47\u003c00:18,  2.27s/it]\rSampling:  77%|███████▋  | 23/30 [00:50\u003c00:15,  2.27s/it]\rSampling:  80%|████████  | 24/30 [00:52\u003c00:13,  2.27s/it]\rSampling:  83%|████████▎ | 25/30 [00:54\u003c00:11,  2.27s/it]\rSampling:  87%|████████▋ | 26/30 [00:56\u003c00:09,  2.27s/it]\rSampling:  90%|█████████ | 27/30 [00:59\u003c00:06,  2.27s/it]\rSampling:  93%|█████████▎| 28/30 [01:01\u003c00:04,  2.27s/it]\rSampling:  97%|█████████▋| 29/30 [01:03\u003c00:02,  2.27s/it]\rSampling: 100%|██████████| 30/30 [01:05\u003c00:00,  2.26s/it]\rSampling: 100%|██████████| 30/30 [01:05\u003c00:00,  2.20s/it]\n"}
+,{"stream_name":"stderr","time":315.93993877,"data":"\u001b[0mTryOnPipeline - INFO - Generated 1 images\u001b[0m\n"}
+,{"stream_name":"stdout","time":316.12063822,"data":"Completed P3_shirt_trousers_then_jacket: {\n"}
+,{"stream_name":"stdout","time":316.120672198,"data":"  \"status\": \"success\",\n"}
+,{"stream_name":"stdout","time":316.120677487,"data":"  \"track\": \"genuine_vton\",\n"}
+,{"stream_name":"stdout","time":316.120682184,"data":"  \"description\": \"Test 1C (Order 2: Interleaved): Reused R2 (Shirt+Trousers) -\u003e Open Denim Jacket (3076)\",\n"}
+,{"stream_name":"stdout","time":316.120687169,"data":"  \"category\": \"tops\",\n"}
+,{"stream_name":"stdout","time":316.120691816,"data":"  \"garment_photo_type\": \"flat-lay\",\n"}
+,{"stream_name":"stdout","time":316.120696591,"data":"  \"actual_dtype\": \"torch.float16\",\n"}
+,{"stream_name":"stdout","time":316.120701337,"data":"  \"model_param_dtypes\": [\n"}
+,{"stream_name":"stdout","time":316.120705679,"data":"    \"torch.float16\"\n"}
+,{"stream_name":"stdout","time":316.120710284,"data":"  ],\n"}
+,{"stream_name":"stdout","time":316.120714675,"data":"  \"num_timesteps\": 30,\n"}
+,{"stream_name":"stdout","time":316.120719324,"data":"  \"guidance_scale\": 1.5,\n"}
+,{"stream_name":"stdout","time":316.120723875,"data":"  \"seed\": 42,\n"}
+,{"stream_name":"stdout","time":316.120728117,"data":"  \"total_duration_sec\": 68.01,\n"}
+,{"stream_name":"stdout","time":316.120732313,"data":"  \"sampling_duration_sec\": 67.72,\n"}
+,{"stream_name":"stdout","time":316.120736661,"data":"  \"preprocess_duration_sec\": 0.29,\n"}
+,{"stream_name":"stdout","time":316.1207504,"data":"  \"output_size\": [\n"}
+,{"stream_name":"stdout","time":316.120754928,"data":"    576,\n"}
+,{"stream_name":"stdout","time":316.12075903,"data":"    771\n"}
+,{"stream_name":"stdout","time":316.120763775,"data":"  ],\n"}
+,{"stream_name":"stdout","time":316.120767949,"data":"  \"pixel_min\": 8,\n"}
+,{"stream_name":"stdout","time":316.120772007,"data":"  \"pixel_max\": 248,\n"}
+,{"stream_name":"stdout","time":316.120775863,"data":"  \"pixel_mean\": 204.6,\n"}
+,{"stream_name":"stdout","time":316.120780467,"data":"  \"vram\": {\n"}
+,{"stream_name":"stdout","time":316.120784658,"data":"    \"allocated_mb\": 2118.6,\n"}
+,{"stream_name":"stdout","time":316.120789334,"data":"    \"reserved_mb\": 3686.0,\n"}
+,{"stream_name":"stdout","time":316.120793665,"data":"    \"max_allocated_mb\": 3026.9,\n"}
+,{"stream_name":"stdout","time":316.120798117,"data":"    \"max_reserved_mb\": 3686.0\n"}
+,{"stream_name":"stdout","time":316.120802412,"data":"  },\n"}
+,{"stream_name":"stdout","time":316.120807046,"data":"  \"warnings\": [],\n"}
+,{"stream_name":"stdout","time":316.120811517,"data":"  \"errors\": [],\n"}
+,{"stream_name":"stdout","time":316.120816689,"data":"  \"output_file\": \"03c_vton_shirt_trousers_then_jacket.png\"\n"}
+,{"stream_name":"stdout","time":316.120820795,"data":"}\n"}
+,{"stream_name":"stderr","time":316.687184034,"data":"\u001b[0mTryOnPipeline - INFO - Running inference with 30 timesteps...\u001b[0m\n"}
+,{"stream_name":"stderr","time":382.550768002,"data":"\rSampling:   0%|          | 0/30 [00:00\u003c?, ?it/s]\rSampling:   3%|▎         | 1/30 [00:00\u003c00:14,  2.04it/s]\rSampling:   7%|▋         | 2/30 [00:02\u003c00:42,  1.53s/it]\rSampling:  10%|█         | 3/30 [00:04\u003c00:50,  1.86s/it]\rSampling:  13%|█▎        | 4/30 [00:07\u003c00:52,  2.01s/it]\rSampling:  17%|█▋        | 5/30 [00:09\u003c00:52,  2.10s/it]\rSampling:  20%|██        | 6/30 [00:11\u003c00:51,  2.15s/it]\rSampling:  23%|██▎       | 7/30 [00:14\u003c00:50,  2.19s/it]\rSampling:  27%|██▋       | 8/30 [00:16\u003c00:48,  2.21s/it]\rSampling:  30%|███       | 9/30 [00:18\u003c00:46,  2.22s/it]\rSampling:  33%|███▎      | 10/30 [00:20\u003c00:44,  2.23s/it]\rSampling:  37%|███▋      | 11/30 [00:23\u003c00:42,  2.24s/it]\rSampling:  40%|████      | 12/30 [00:25\u003c00:40,  2.24s/it]\rSampling:  43%|████▎     | 13/30 [00:27\u003c00:38,  2.24s/it]\rSampling:  47%|████▋     | 14/30 [00:29\u003c00:35,  2.25s/it]\rSampling:  50%|█████     | 15/30 [00:32\u003c00:33,  2.25s/it]\rSampling:  53%|█████▎    | 16/30 [00:34\u003c00:31,  2.25s/it]\rSampling:  57%|█████▋    | 17/30 [00:36\u003c00:29,  2.25s/it]\rSampling:  60%|██████    | 18/30 [00:38\u003c00:27,  2.25s/it]\rSampling:  63%|██████▎   | 19/30 [00:41\u003c00:24,  2.25s/it]\rSampling:  67%|██████▋   | 20/30 [00:43\u003c00:22,  2.26s/it]\rSampling:  70%|███████   | 21/30 [00:45\u003c00:20,  2.25s/it]\rSampling:  73%|███████▎  | 22/30 [00:47\u003c00:18,  2.25s/it]\rSampling:  77%|███████▋  | 23/30 [00:50\u003c00:15,  2.26s/it]\rSampling:  80%|████████  | 24/30 [00:52\u003c00:13,  2.26s/it]\rSampling:  83%|████████▎ | 25/30 [00:54\u003c00:11,  2.26s/it]\rSampling:  87%|████████▋ | 26/30 [00:56\u003c00:09,  2.26s/it]\rSampling:  90%|█████████ | 27/30 [00:59\u003c00:06,  2.26s/it]\rSampling:  93%|█████████▎| 28/30 [01:01\u003c00:04,  2.26s/it]\rSampling:  97%|█████████▋| 29/30 [01:03\u003c00:02,  2.26s/it]\rSampling: 100%|██████████| 30/30 [01:05\u003c00:00,  2.26s/it]\rSampling: 100%|██████████| 30/30 [01:05\u003c00:00,  2.20s/it]\n"}
+,{"stream_name":"stderr","time":384.330324794,"data":"\u001b[0mTryOnPipeline - INFO - Generated 1 images\u001b[0m\n"}
+,{"stream_name":"stdout","time":384.508845019,"data":"Completed P4_vton_probe_scarf_on_outfit: {\n"}
+,{"stream_name":"stdout","time":384.508886969,"data":"  \"status\": \"success\",\n"}
+,{"stream_name":"stdout","time":384.508894874,"data":"  \"track\": \"genuine_vton\",\n"}
+,{"stream_name":"stdout","time":384.508900251,"data":"  \"description\": \"Test 2A (Genuine VTON probe): P2 (Shirt+Jacket+Trousers) -\u003e Maroon Scarf (3065) via category='tops'\",\n"}
+,{"stream_name":"stdout","time":384.508906866,"data":"  \"category\": \"tops\",\n"}
+,{"stream_name":"stdout","time":384.508911891,"data":"  \"garment_photo_type\": \"flat-lay\",\n"}
+,{"stream_name":"stdout","time":384.508916892,"data":"  \"actual_dtype\": \"torch.float16\",\n"}
+,{"stream_name":"stdout","time":384.508921016,"data":"  \"model_param_dtypes\": [\n"}
+,{"stream_name":"stdout","time":384.508925334,"data":"    \"torch.float16\"\n"}
+,{"stream_name":"stdout","time":384.508929389,"data":"  ],\n"}
+,{"stream_name":"stdout","time":384.508933161,"data":"  \"num_timesteps\": 30,\n"}
+,{"stream_name":"stdout","time":384.508937244,"data":"  \"guidance_scale\": 1.5,\n"}
+,{"stream_name":"stdout","time":384.508943221,"data":"  \"seed\": 42,\n"}
+,{"stream_name":"stdout","time":384.508951125,"data":"  \"total_duration_sec\": 67.96,\n"}
+,{"stream_name":"stdout","time":384.508954046,"data":"  \"sampling_duration_sec\": 67.64,\n"}
+,{"stream_name":"stdout","time":384.508956871,"data":"  \"preprocess_duration_sec\": 0.32,\n"}
+,{"stream_name":"stdout","time":384.508959713,"data":"  \"output_size\": [\n"}
+,{"stream_name":"stdout","time":384.508962391,"data":"    576,\n"}
+,{"stream_name":"stdout","time":384.508965136,"data":"    771\n"}
+,{"stream_name":"stdout","time":384.508967755,"data":"  ],\n"}
+,{"stream_name":"stdout","time":384.508970344,"data":"  \"pixel_min\": 0,\n"}
+,{"stream_name":"stdout","time":384.508973034,"data":"  \"pixel_max\": 251,\n"}
+,{"stream_name":"stdout","time":384.508975793,"data":"  \"pixel_mean\": 196.84,\n"}
+,{"stream_name":"stdout","time":384.508978701,"data":"  \"vram\": {\n"}
+,{"stream_name":"stdout","time":384.508982495,"data":"    \"allocated_mb\": 2118.6,\n"}
+,{"stream_name":"stdout","time":384.509001581,"data":"    \"reserved_mb\": 3686.0,\n"}
+,{"stream_name":"stdout","time":384.509006584,"data":"    \"max_allocated_mb\": 3026.9,\n"}
+,{"stream_name":"stdout","time":384.509011384,"data":"    \"max_reserved_mb\": 3686.0\n"}
+,{"stream_name":"stdout","time":384.509016179,"data":"  },\n"}
+,{"stream_name":"stdout","time":384.509020552,"data":"  \"warnings\": [],\n"}
+,{"stream_name":"stdout","time":384.509024572,"data":"  \"errors\": [],\n"}
+,{"stream_name":"stdout","time":384.50902855,"data":"  \"output_file\": \"04a_vton_probe_scarf_on_outfit.png\"\n"}
+,{"stream_name":"stdout","time":384.509032931,"data":"}\n"}
+,{"stream_name":"stderr","time":385.062817412,"data":"\u001b[0mTryOnPipeline - INFO - Running inference with 30 timesteps...\u001b[0m\n"}
+,{"stream_name":"stderr","time":451.031812429,"data":"\rSampling:   0%|          | 0/30 [00:00\u003c?, ?it/s]\rSampling:   3%|▎         | 1/30 [00:00\u003c00:14,  2.05it/s]\rSampling:   7%|▋         | 2/30 [00:02\u003c00:42,  1.53s/it]\rSampling:  10%|█         | 3/30 [00:05\u003c00:50,  1.86s/it]\rSampling:  13%|█▎        | 4/30 [00:07\u003c00:52,  2.02s/it]\rSampling:  17%|█▋        | 5/30 [00:09\u003c00:52,  2.10s/it]\rSampling:  20%|██        | 6/30 [00:11\u003c00:51,  2.16s/it]\rSampling:  23%|██▎       | 7/30 [00:14\u003c00:50,  2.19s/it]\rSampling:  27%|██▋       | 8/30 [00:16\u003c00:48,  2.21s/it]\rSampling:  30%|███       | 9/30 [00:18\u003c00:46,  2.22s/it]\rSampling:  33%|███▎      | 10/30 [00:20\u003c00:44,  2.23s/it]\rSampling:  37%|███▋      | 11/30 [00:23\u003c00:42,  2.24s/it]\rSampling:  40%|████      | 12/30 [00:25\u003c00:40,  2.25s/it]\rSampling:  43%|████▎     | 13/30 [00:27\u003c00:38,  2.25s/it]\rSampling:  47%|████▋     | 14/30 [00:29\u003c00:36,  2.25s/it]\rSampling:  50%|█████     | 15/30 [00:32\u003c00:33,  2.26s/it]\rSampling:  53%|█████▎    | 16/30 [00:34\u003c00:31,  2.25s/it]\rSampling:  57%|█████▋    | 17/30 [00:36\u003c00:29,  2.26s/it]\rSampling:  60%|██████    | 18/30 [00:38\u003c00:27,  2.26s/it]\rSampling:  63%|██████▎   | 19/30 [00:41\u003c00:24,  2.26s/it]\rSampling:  67%|██████▋   | 20/30 [00:43\u003c00:22,  2.26s/it]\rSampling:  70%|███████   | 21/30 [00:45\u003c00:20,  2.26s/it]\rSampling:  73%|███████▎  | 22/30 [00:47\u003c00:18,  2.26s/it]\rSampling:  77%|███████▋  | 23/30 [00:50\u003c00:15,  2.26s/it]\rSampling:  80%|████████  | 24/30 [00:52\u003c00:13,  2.26s/it]\rSampling:  83%|████████▎ | 25/30 [00:54\u003c00:11,  2.26s/it]\rSampling:  87%|████████▋ | 26/30 [00:56\u003c00:09,  2.26s/it]\rSampling:  90%|█████████ | 27/30 [00:59\u003c00:06,  2.26s/it]\rSampling:  93%|█████████▎| 28/30 [01:01\u003c00:04,  2.26s/it]\rSampling:  97%|█████████▋| 29/30 [01:03\u003c00:02,  2.25s/it]\rSampling: 100%|██████████| 30/30 [01:05\u003c00:00,  2.26s/it]\rSampling: 100%|██████████| 30/30 [01:05\u003c00:00,  2.20s/it]\n"}
+,{"stream_name":"stderr","time":452.813666144,"data":"\u001b[0mTryOnPipeline - INFO - Generated 1 images\u001b[0m\n"}
+,{"stream_name":"stdout","time":452.998476192,"data":"Completed P5_vton_probe_shoes_on_trousers: {\n"}
+,{"stream_name":"stdout","time":452.998504766,"data":"  \"status\": \"success\",\n"}
+,{"stream_name":"stdout","time":452.998509476,"data":"  \"track\": \"genuine_vton\",\n"}
+,{"stream_name":"stdout","time":452.998513476,"data":"  \"description\": \"Test 3A (Genuine VTON probe): Reused R2 (Shirt+Trousers) -\u003e Burgundy Sneakers (3066) via category='bottoms'\",\n"}
+,{"stream_name":"stdout","time":452.998518515,"data":"  \"category\": \"bottoms\",\n"}
+,{"stream_name":"stdout","time":452.998526376,"data":"  \"garment_photo_type\": \"flat-lay\",\n"}
+,{"stream_name":"stdout","time":452.998529304,"data":"  \"actual_dtype\": \"torch.float16\",\n"}
+,{"stream_name":"stdout","time":452.998531824,"data":"  \"model_param_dtypes\": [\n"}
+,{"stream_name":"stdout","time":452.998534351,"data":"    \"torch.float16\"\n"}
+,{"stream_name":"stdout","time":452.998536814,"data":"  ],\n"}
+,{"stream_name":"stdout","time":452.998539399,"data":"  \"num_timesteps\": 30,\n"}
+,{"stream_name":"stdout","time":452.99854182,"data":"  \"guidance_scale\": 1.5,\n"}
+,{"stream_name":"stdout","time":452.998544304,"data":"  \"seed\": 42,\n"}
+,{"stream_name":"stdout","time":452.998546695,"data":"  \"total_duration_sec\": 68.06,\n"}
+,{"stream_name":"stdout","time":452.9985495,"data":"  \"sampling_duration_sec\": 67.75,\n"}
+,{"stream_name":"stdout","time":452.998551985,"data":"  \"preprocess_duration_sec\": 0.31,\n"}
+,{"stream_name":"stdout","time":452.998554892,"data":"  \"output_size\": [\n"}
+,{"stream_name":"stdout","time":452.998557416,"data":"    576,\n"}
+,{"stream_name":"stdout","time":452.998559818,"data":"    771\n"}
+,{"stream_name":"stdout","time":452.99856218,"data":"  ],\n"}
+,{"stream_name":"stdout","time":452.998575471,"data":"  \"pixel_min\": 9,\n"}
+,{"stream_name":"stdout","time":452.99857813,"data":"  \"pixel_max\": 249,\n"}
+,{"stream_name":"stdout","time":452.998580565,"data":"  \"pixel_mean\": 208.75,\n"}
+,{"stream_name":"stdout","time":452.998583022,"data":"  \"vram\": {\n"}
+,{"stream_name":"stdout","time":452.99858542,"data":"    \"allocated_mb\": 2118.6,\n"}
+,{"stream_name":"stdout","time":452.998587909,"data":"    \"reserved_mb\": 3686.0,\n"}
+,{"stream_name":"stdout","time":452.99859037,"data":"    \"max_allocated_mb\": 3026.9,\n"}
+,{"stream_name":"stdout","time":452.998592828,"data":"    \"max_reserved_mb\": 3686.0\n"}
+,{"stream_name":"stdout","time":452.998595339,"data":"  },\n"}
+,{"stream_name":"stdout","time":452.998597668,"data":"  \"warnings\": [],\n"}
+,{"stream_name":"stdout","time":452.998600193,"data":"  \"errors\": [],\n"}
+,{"stream_name":"stdout","time":452.99860268,"data":"  \"output_file\": \"05a_vton_probe_shoes_on_trousers.png\"\n"}
+,{"stream_name":"stdout","time":452.998605351,"data":"}\n"}
+,{"stream_name":"stderr","time":453.559454203,"data":"\u001b[0mTryOnPipeline - INFO - Running inference with 30 timesteps...\u001b[0m\n"}
+,{"stream_name":"stderr","time":519.477033603,"data":"\rSampling:   0%|          | 0/30 [00:00\u003c?, ?it/s]\rSampling:   3%|▎         | 1/30 [00:00\u003c00:14,  2.05it/s]\rSampling:   7%|▋         | 2/30 [00:02\u003c00:42,  1.53s/it]\rSampling:  10%|█         | 3/30 [00:04\u003c00:50,  1.86s/it]\rSampling:  13%|█▎        | 4/30 [00:07\u003c00:52,  2.02s/it]\rSampling:  17%|█▋        | 5/30 [00:09\u003c00:52,  2.10s/it]\rSampling:  20%|██        | 6/30 [00:11\u003c00:51,  2.16s/it]\rSampling:  23%|██▎       | 7/30 [00:14\u003c00:50,  2.19s/it]\rSampling:  27%|██▋       | 8/30 [00:16\u003c00:48,  2.21s/it]\rSampling:  30%|███       | 9/30 [00:18\u003c00:46,  2.22s/it]\rSampling:  33%|███▎      | 10/30 [00:20\u003c00:44,  2.23s/it]\rSampling:  37%|███▋      | 11/30 [00:23\u003c00:42,  2.24s/it]\rSampling:  40%|████      | 12/30 [00:25\u003c00:40,  2.24s/it]\rSampling:  43%|████▎     | 13/30 [00:27\u003c00:38,  2.24s/it]\rSampling:  47%|████▋     | 14/30 [00:29\u003c00:35,  2.25s/it]\rSampling:  50%|█████     | 15/30 [00:32\u003c00:33,  2.25s/it]\rSampling:  53%|█████▎    | 16/30 [00:34\u003c00:31,  2.25s/it]\rSampling:  57%|█████▋    | 17/30 [00:36\u003c00:29,  2.26s/it]\rSampling:  60%|██████    | 18/30 [00:38\u003c00:27,  2.26s/it]\rSampling:  63%|██████▎   | 19/30 [00:41\u003c00:24,  2.26s/it]\rSampling:  67%|██████▋   | 20/30 [00:43\u003c00:22,  2.26s/it]\rSampling:  70%|███████   | 21/30 [00:45\u003c00:20,  2.26s/it]\rSampling:  73%|███████▎  | 22/30 [00:47\u003c00:18,  2.26s/it]\rSampling:  77%|███████▋  | 23/30 [00:50\u003c00:15,  2.26s/it]\rSampling:  80%|████████  | 24/30 [00:52\u003c00:13,  2.26s/it]\rSampling:  83%|████████▎ | 25/30 [00:54\u003c00:11,  2.26s/it]\rSampling:  87%|████████▋ | 26/30 [00:56\u003c00:09,  2.26s/it]\rSampling:  90%|█████████ | 27/30 [00:59\u003c00:06,  2.26s/it]\rSampling:  93%|█████████▎| 28/30 [01:01\u003c00:04,  2.26s/it]\rSampling:  97%|█████████▋| 29/30 [01:03\u003c00:02,  2.26s/it]\rSampling: 100%|██████████| 30/30 [01:05\u003c00:00,  2.25s/it]\rSampling: 100%|██████████| 30/30 [01:05\u003c00:00,  2.20s/it]\n"}
+,{"stream_name":"stderr","time":521.251192669,"data":"\u001b[0mTryOnPipeline - INFO - Generated 1 images\u001b[0m\n"}
+,{"stream_name":"stdout","time":521.433888421,"data":"Completed P6_vton_only_combined_5items: {\n"}
+,{"stream_name":"stdout","time":521.433960155,"data":"  \"status\": \"success\",\n"}
+,{"stream_name":"stdout","time":521.433966102,"data":"  \"track\": \"genuine_vton\",\n"}
+,{"stream_name":"stdout","time":521.433970125,"data":"  \"description\": \"Test 4A (Pure VTON-only 5-item chain): P4 (Shirt+Jacket+Trousers+Scarf VTON) -\u003e Burgundy Sneakers (3066)\",\n"}
+,{"stream_name":"stdout","time":521.433974647,"data":"  \"category\": \"bottoms\",\n"}
+,{"stream_name":"stdout","time":521.433978368,"data":"  \"garment_photo_type\": \"flat-lay\",\n"}
+,{"stream_name":"stdout","time":521.433981982,"data":"  \"actual_dtype\": \"torch.float16\",\n"}
+,{"stream_name":"stdout","time":521.433986271,"data":"  \"model_param_dtypes\": [\n"}
+,{"stream_name":"stdout","time":521.433990031,"data":"    \"torch.float16\"\n"}
+,{"stream_name":"stdout","time":521.43399368,"data":"  ],\n"}
+,{"stream_name":"stdout","time":521.433997092,"data":"  \"num_timesteps\": 30,\n"}
+,{"stream_name":"stdout","time":521.434007737,"data":"  \"guidance_scale\": 1.5,\n"}
+,{"stream_name":"stdout","time":521.434010509,"data":"  \"seed\": 42,\n"}
+,{"stream_name":"stdout","time":521.434013044,"data":"  \"total_duration_sec\": 68.0,\n"}
+,{"stream_name":"stdout","time":521.434015645,"data":"  \"sampling_duration_sec\": 67.69,\n"}
+,{"stream_name":"stdout","time":521.434019123,"data":"  \"preprocess_duration_sec\": 0.31,\n"}
+,{"stream_name":"stdout","time":521.434035261,"data":"  \"output_size\": [\n"}
+,{"stream_name":"stdout","time":521.434039661,"data":"    576,\n"}
+,{"stream_name":"stdout","time":521.434043599,"data":"    771\n"}
+,{"stream_name":"stdout","time":521.434047263,"data":"  ],\n"}
+,{"stream_name":"stdout","time":521.434051459,"data":"  \"pixel_min\": 0,\n"}
+,{"stream_name":"stdout","time":521.434055556,"data":"  \"pixel_max\": 251,\n"}
+,{"stream_name":"stdout","time":521.434059118,"data":"  \"pixel_mean\": 196.7,\n"}
+,{"stream_name":"stdout","time":521.434062725,"data":"  \"vram\": {\n"}
+,{"stream_name":"stdout","time":521.434066183,"data":"    \"allocated_mb\": 2118.6,\n"}
+,{"stream_name":"stdout","time":521.434069752,"data":"    \"reserved_mb\": 3686.0,\n"}
+,{"stream_name":"stdout","time":521.434073337,"data":"    \"max_allocated_mb\": 3026.9,\n"}
+,{"stream_name":"stdout","time":521.434076933,"data":"    \"max_reserved_mb\": 3686.0\n"}
+,{"stream_name":"stdout","time":521.434080475,"data":"  },\n"}
+,{"stream_name":"stdout","time":521.434083821,"data":"  \"warnings\": [],\n"}
+,{"stream_name":"stdout","time":521.434087471,"data":"  \"errors\": [],\n"}
+,{"stream_name":"stdout","time":521.434091052,"data":"  \"output_file\": \"06a_vton_only_combined_5items.png\"\n"}
+,{"stream_name":"stdout","time":521.434094777,"data":"}\n"}
+,{"stream_name":"stdout","time":528.750335632,"data":"Stage 3 COMPLETE. Executed unique VTON passes: 6\n"}
+,{"stream_name":"stdout","time":528.750613371,"data":" - 00_input_female_mannequin.png 920463 bytes\n"}
+,{"stream_name":"stdout","time":528.750622633,"data":" - 00_input_jacket_denim_3076.jpg 64646 bytes\n"}
+,{"stream_name":"stdout","time":528.750694183,"data":" - 00_input_scarf_maroon_3065.jpg 36290 bytes\n"}
+,{"stream_name":"stdout","time":528.750777916,"data":" - 00_input_shirt_pink_3042.jpg 19987 bytes\n"}
+,{"stream_name":"stdout","time":528.750784351,"data":" - 00_input_shoes_burgundy_3066.jpg 33952 bytes\n"}
+,{"stream_name":"stdout","time":528.750788481,"data":" - 00_input_trousers_blue_3041.jpg 33047 bytes\n"}
+,{"stream_name":"stdout","time":528.750802674,"data":" - 01_reused_vton_shirt_only.png 329869 bytes\n"}
+,{"stream_name":"stdout","time":528.750911505,"data":" - 02_reused_vton_shirt_then_trousers.png 331774 bytes\n"}
+,{"stream_name":"stdout","time":528.75093945,"data":" - 03a_vton_shirt_then_jacket.png 365038 bytes\n"}
+,{"stream_name":"stdout","time":528.750947339,"data":" - 03b_vton_shirt_jacket_then_trousers.png 367763 bytes\n"}
+,{"stream_name":"stdout","time":528.750981542,"data":" - 03c_vton_shirt_trousers_then_jacket.png 361605 bytes\n"}
+,{"stream_name":"stdout","time":528.751024971,"data":" - 04a_vton_probe_scarf_on_outfit.png 352025 bytes\n"}
+,{"stream_name":"stdout","time":528.751082159,"data":" - 04b_coord_scarf_on_P2.png 369093 bytes\n"}
+,{"stream_name":"stdout","time":528.751113412,"data":" - 04c_coord_scarf_on_P3.png 364542 bytes\n"}
+,{"stream_name":"stdout","time":528.751136795,"data":" - 05a_vton_probe_shoes_on_trousers.png 343823 bytes\n"}
+,{"stream_name":"stdout","time":528.75120153,"data":" - 05b_coord_shoes_on_R2.png 338740 bytes\n"}
+,{"stream_name":"stdout","time":528.75122226,"data":" - 06a_vton_only_combined_5items.png 362449 bytes\n"}
+,{"stream_name":"stdout","time":528.751288798,"data":" - 06b_hybrid_P2_vton_apparel_coord_accessories.png 375373 bytes\n"}
+,{"stream_name":"stdout","time":528.751340843,"data":" - 06c_hybrid_P3_vton_apparel_coord_accessories.png 370538 bytes\n"}
+,{"stream_name":"stdout","time":528.751401325,"data":" - 07a_grid_test1_lower_body.png 1185052 bytes\n"}
+,{"stream_name":"stdout","time":528.751471006,"data":" - 07b_grid_test2_scarf.png 1136379 bytes\n"}
+,{"stream_name":"stdout","time":528.752088976,"data":" - 07c_grid_test3_shoes.png 890419 bytes\n"}
+,{"stream_name":"stdout","time":528.752096745,"data":" - 07d_grid_test4_combined_outfit.png 1232430 bytes\n"}
+,{"stream_name":"stdout","time":528.752101179,"data":" - 08a_debug_dwpose_P2_shirt_jacket_trousers.png 375793 bytes\n"}
+,{"stream_name":"stdout","time":528.752105115,"data":" - 08b_debug_human_parser_P2_shirt_jacket_trousers.png 289617 bytes\n"}
+,{"stream_name":"stdout","time":528.752108819,"data":" - 08c_debug_accessory_cutouts.png 856538 bytes\n"}
+,{"stream_name":"stdout","time":528.752112466,"data":" - stage3_metrics.json 21284 bytes\n"}
+,{"stream_name":"stderr","time":534.821388585,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":534.821420914,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":535.089921692,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":535.089946828,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":535.965204047,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":537.34945459,"data":"[NbConvertApp] Writing 540727 bytes to __results__.html\n"}
+]

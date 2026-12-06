@@ -694,3 +694,181 @@ export function transcribeSpeech(token: string, uri: string): Promise<{ text: st
   });
   return upload<{ text: string }>('/assistant/transcribe', formData, token);
 }
+
+// ---------------------------------------------------------------------------
+// Selection-driven complete outfit generation & natural-language AI editing
+// ---------------------------------------------------------------------------
+
+export interface GeneratedOutfitEntry {
+  outfit_number: number;
+  item_ids: number[];
+  selected_item_ids: number[];
+  added_item_ids: number[];
+  items: ClothingItem[];
+  labels: string[];
+  categories: string[];
+  piece_count: number;
+  template: string;
+  style: string;
+  model_class: number;
+  model_probability: number;
+  compatibility_score: number;
+  rule_score: number;
+  category_key: string;
+  rank_score: number;
+  reasons: string[];
+}
+
+export interface GenerateOutfitsPayload {
+  selected_item_ids: number[];
+  occasion?: string | null;
+  max_results?: number;
+}
+
+export interface GenerateOutfitsResponse {
+  outfits: GeneratedOutfitEntry[];
+  selected_item_ids: number[];
+  message: string;
+  missing_categories: string[];
+  candidates_checked: number;
+  skipped_item_ids: number[];
+  occasion: string | null;
+}
+
+export type OutfitAIEditStatus =
+  | 'updated'
+  | 'no_match'
+  | 'needs_clarification'
+  | 'not_found'
+  | 'invalid_request';
+
+export interface OutfitAIEditPayload {
+  current_item_ids: number[];
+  instruction: string;
+  locked_item_ids?: number[];
+  occasion?: string | null;
+}
+
+export interface OutfitAIEditResponse {
+  modified: boolean;
+  status: OutfitAIEditStatus;
+  message: string;
+  intent: string;
+  outfit: GeneratedOutfitEntry | null;
+  added_item_ids: number[];
+  removed_item_ids: number[];
+  preserved_item_ids: number[];
+}
+
+export function generateOutfitsFromSelection(
+  token: string,
+  payload: GenerateOutfitsPayload,
+): Promise<GenerateOutfitsResponse> {
+  return request<GenerateOutfitsResponse>('/outfits/generate', {
+    method: 'POST',
+    body: payload,
+    token,
+  });
+}
+
+export function editOutfitWithAI(
+  token: string,
+  payload: OutfitAIEditPayload,
+): Promise<OutfitAIEditResponse> {
+  return request<OutfitAIEditResponse>('/outfits/ai-edit', {
+    method: 'POST',
+    body: payload,
+    token,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Mannequin Virtual Try-On (FASHN VTON v1.5 via independent GPU worker)
+// ---------------------------------------------------------------------------
+
+export type MannequinGender = 'female' | 'male';
+
+export type MannequinJobStatus =
+  | 'queued'
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'unavailable'
+  | 'needs_gender_selection'
+  | 'male_mannequin_unavailable';
+
+export interface MannequinTryOnStep {
+  step: number;
+  item_id: number;
+  role: 'base_top' | 'bottoms' | 'mid_layer' | 'outerwear' | 'one_piece';
+  vton_category: 'tops' | 'bottoms' | 'one-pieces';
+  item_name: string;
+  category_name: string;
+}
+
+export interface MannequinExcludedItem {
+  item_id: number;
+  item_name: string;
+  category_name: string;
+  reason: string;
+}
+
+export interface MannequinTryOnRequest {
+  item_ids: number[];
+  gender?: MannequinGender | null;
+  num_timesteps?: number;
+}
+
+export interface MannequinTryOnJobResponse {
+  job_id: string | null;
+  status: MannequinJobStatus;
+  cached: boolean;
+  mannequin_gender: MannequinGender | null;
+  gender_source: 'explicit' | 'inferred' | 'needs_selection';
+  gender_message: string | null;
+  pipeline_steps: MannequinTryOnStep[];
+  included_item_ids: number[];
+  excluded_items: MannequinExcludedItem[];
+  progress_step: number;
+  progress_total: number;
+  progress_message: string | null;
+  image_url: string | null;
+  inference_duration_sec: number | null;
+  error: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface MannequinVtonServiceStatus {
+  worker_configured: boolean;
+  worker_reachable: boolean;
+  available_mannequins: Record<string, boolean>;
+  supported_roles: string[];
+  excluded_categories_note: string;
+}
+
+export function startMannequinTryOn(
+  token: string,
+  payload: MannequinTryOnRequest,
+): Promise<MannequinTryOnJobResponse> {
+  return request<MannequinTryOnJobResponse>('/outfits/mannequin-tryon', {
+    method: 'POST',
+    body: payload,
+    token,
+  });
+}
+
+export function getMannequinTryOnJob(
+  token: string,
+  jobId: string,
+): Promise<MannequinTryOnJobResponse> {
+  return request<MannequinTryOnJobResponse>(`/outfits/mannequin-tryon/jobs/${encodeURIComponent(jobId)}`, {
+    token,
+  });
+}
+
+export function getMannequinTryOnStatus(token: string): Promise<MannequinVtonServiceStatus> {
+  return request<MannequinVtonServiceStatus>('/outfits/mannequin-tryon/status', {
+    token,
+  });
+}

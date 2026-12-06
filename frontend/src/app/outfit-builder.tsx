@@ -465,6 +465,22 @@ export default function OutfitBuilderScreen() {
                   token={token}
                 />
               ) : null}
+              {selectedItems.length > 0 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() =>
+                    router.push({
+                      pathname: '/dummy-preview-prototype',
+                      params: { itemIds: selectedItems.map((item) => item.ItemId).join(',') },
+                    })
+                  }
+                  style={styles.dummyPreviewPrototypeButton}
+                >
+                  <Text style={styles.dummyPreviewPrototypeText}>
+                    OPEN DUMMY OUTFIT PREVIEW
+                  </Text>
+                </Pressable>
+              ) : null}
               {Object.keys(sizeAdjustments).length > 0 ? (
                 <Pressable
                   accessibilityRole="button"
@@ -581,6 +597,28 @@ export default function OutfitBuilderScreen() {
                       </Pressable>
                     </View>
                   ))}
+                </View>
+              ) : null}
+
+              {!isEditing && selectedItems.length >= 1 ? (
+                <View style={styles.compatibilityCard}>
+                  <Text style={styles.compatibilityEyebrow}>AI COMPLETE OUTFITS</Text>
+                  <Text style={styles.sectionTitle}>Style these pieces into full looks</Text>
+                  <Text style={styles.mutedText}>
+                    Generate multiple complete outfits from your wardrobe around your selected{' '}
+                    {selectedItems.length === 1 ? 'item' : `${selectedItems.length} items`}, then
+                    edit any look in plain language.
+                  </Text>
+                  <ActionButton
+                    label="GENERATE COMPLETE OUTFITS"
+                    onPress={() =>
+                      router.push({
+                        pathname: '/generated-outfits',
+                        params: { itemIds: selectedItems.map((item) => item.ItemId).join(',') },
+                      })
+                    }
+                    secondary
+                  />
                 </View>
               ) : null}
 
@@ -1014,6 +1052,21 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '600',
     letterSpacing: 0.6,
+  },
+  dummyPreviewPrototypeButton: {
+    alignSelf: 'flex-start',
+    borderColor: authPalette.charcoal,
+    borderRadius: 9,
+    borderWidth: 1,
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  dummyPreviewPrototypeText: {
+    color: authPalette.charcoal,
+    fontSize: 10,
+    fontWeight: '600',
+    letterSpacing: 0.4,
   },
   addButton: {
     borderColor: authPalette.rose,

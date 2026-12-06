@@ -1,0 +1,822 @@
+{
+  "stage": "Stage 3 \u2014 Lower-Body Integration & Accessory Testing (6-Pass Reuse-Optimized)",
+  "model": "fashn-ai/fashn-vton-1.5 (Apache-2.0)",
+  "config": {
+    "target_dtype": "torch.float16",
+    "num_timesteps": 30,
+    "guidance_scale": 1.5,
+    "seed": 42,
+    "planned_unique_vton_passes": 6,
+    "repo_dir": "/tmp/fashn-vton-1.5",
+    "weights_dir": "/tmp/fashn_weights"
+  },
+  "reused_inputs": {
+    "R1": {
+      "file": "01_reused_vton_shirt_only.png",
+      "source": "stage1/outputs/stage1_outputs/02b_shirt_fp16_30steps.png",
+      "description": "Fixed female mannequin (original shorts basewear) + Pink Shirt (Item 3042), FP16, 30 steps, seed=42."
+    },
+    "R2": {
+      "file": "02_reused_vton_shirt_then_trousers.png",
+      "source": "stage1/outputs/stage1_outputs/04c_combined_tops_then_bottoms.png",
+      "description": "Pink Shirt (Item 3042) -> Blue Wide-Leg Jeans (Item 3041), FP16, 30 steps, seed=42.",
+      "basewear_transparency_note": "Stage 1 generated R2 (04c_combined_tops_then_bottoms.png) starting from the pixel-exact leggings-basewear variant of the same fixed female mannequin (identical body, pose, proportions, head, hands, feet, and background; leggings completely covered by jeans)."
+    }
+  },
+  "environment": {
+    "python": "3.13.16 (main, Oct  1 2026, 15:40:24) [GCC 13.3.0]",
+    "torch": "2.11.0+cu130",
+    "cuda_available": true,
+    "cuda_version": "13.0",
+    "gpu_name": "Tesla T4",
+    "gpu_capability": [
+      7,
+      5
+    ],
+    "gpu_total_vram_mb": 14911.7
+  },
+  "vton_passes": {
+    "P1_shirt_then_jacket": {
+      "status": "success",
+      "track": "genuine_vton",
+      "description": "Intermediate upper-body stack: Reused R1 (Shirt 3042) -> Open Denim Jacket (3076)",
+      "category": "tops",
+      "garment_photo_type": "flat-lay",
+      "actual_dtype": "torch.float16",
+      "model_param_dtypes": [
+        "torch.float16"
+      ],
+      "num_timesteps": 30,
+      "guidance_scale": 1.5,
+      "seed": 42,
+      "total_duration_sec": 71.12,
+      "sampling_duration_sec": 64.57,
+      "preprocess_duration_sec": 6.55,
+      "output_size": [
+        576,
+        771
+      ],
+      "pixel_min": 9,
+      "pixel_max": 251,
+      "pixel_mean": 210.78,
+      "vram": {
+        "allocated_mb": 2118.6,
+        "reserved_mb": 3686.0,
+        "max_allocated_mb": 3026.9,
+        "max_reserved_mb": 3686.0
+      },
+      "warnings": [],
+      "errors": [],
+      "output_file": "03a_vton_shirt_then_jacket.png"
+    },
+    "P2_shirt_jacket_then_trousers": {
+      "status": "success",
+      "track": "genuine_vton",
+      "description": "Test 1B (Order 1: Tops-stack -> Bottoms): P1 (Shirt+Jacket) -> Blue Wide-Leg Jeans (3041)",
+      "category": "bottoms",
+      "garment_photo_type": "flat-lay",
+      "actual_dtype": "torch.float16",
+      "model_param_dtypes": [
+        "torch.float16"
+      ],
+      "num_timesteps": 30,
+      "guidance_scale": 1.5,
+      "seed": 42,
+      "total_duration_sec": 68.62,
+      "sampling_duration_sec": 68.32,
+      "preprocess_duration_sec": 0.3,
+      "output_size": [
+        576,
+        771
+      ],
+      "pixel_min": 9,
+      "pixel_max": 251,
+      "pixel_mean": 205.3,
+      "vram": {
+        "allocated_mb": 2118.6,
+        "reserved_mb": 3686.0,
+        "max_allocated_mb": 3026.9,
+        "max_reserved_mb": 3686.0
+      },
+      "warnings": [],
+      "errors": [],
+      "output_file": "03b_vton_shirt_jacket_then_trousers.png"
+    },
+    "P3_shirt_trousers_then_jacket": {
+      "status": "success",
+      "track": "genuine_vton",
+      "description": "Test 1C (Order 2: Interleaved): Reused R2 (Shirt+Trousers) -> Open Denim Jacket (3076)",
+      "category": "tops",
+      "garment_photo_type": "flat-lay",
+      "actual_dtype": "torch.float16",
+      "model_param_dtypes": [
+        "torch.float16"
+      ],
+      "num_timesteps": 30,
+      "guidance_scale": 1.5,
+      "seed": 42,
+      "total_duration_sec": 68.01,
+      "sampling_duration_sec": 67.72,
+      "preprocess_duration_sec": 0.29,
+      "output_size": [
+        576,
+        771
+      ],
+      "pixel_min": 8,
+      "pixel_max": 248,
+      "pixel_mean": 204.6,
+      "vram": {
+        "allocated_mb": 2118.6,
+        "reserved_mb": 3686.0,
+        "max_allocated_mb": 3026.9,
+        "max_reserved_mb": 3686.0
+      },
+      "warnings": [],
+      "errors": [],
+      "output_file": "03c_vton_shirt_trousers_then_jacket.png"
+    },
+    "P4_vton_probe_scarf_on_outfit": {
+      "status": "success",
+      "track": "genuine_vton",
+      "description": "Test 2A (Genuine VTON probe): P2 (Shirt+Jacket+Trousers) -> Maroon Scarf (3065) via category='tops'",
+      "category": "tops",
+      "garment_photo_type": "flat-lay",
+      "actual_dtype": "torch.float16",
+      "model_param_dtypes": [
+        "torch.float16"
+      ],
+      "num_timesteps": 30,
+      "guidance_scale": 1.5,
+      "seed": 42,
+      "total_duration_sec": 67.96,
+      "sampling_duration_sec": 67.64,
+      "preprocess_duration_sec": 0.32,
+      "output_size": [
+        576,
+        771
+      ],
+      "pixel_min": 0,
+      "pixel_max": 251,
+      "pixel_mean": 196.84,
+      "vram": {
+        "allocated_mb": 2118.6,
+        "reserved_mb": 3686.0,
+        "max_allocated_mb": 3026.9,
+        "max_reserved_mb": 3686.0
+      },
+      "warnings": [],
+      "errors": [],
+      "output_file": "04a_vton_probe_scarf_on_outfit.png"
+    },
+    "P5_vton_probe_shoes_on_trousers": {
+      "status": "success",
+      "track": "genuine_vton",
+      "description": "Test 3A (Genuine VTON probe): Reused R2 (Shirt+Trousers) -> Burgundy Sneakers (3066) via category='bottoms'",
+      "category": "bottoms",
+      "garment_photo_type": "flat-lay",
+      "actual_dtype": "torch.float16",
+      "model_param_dtypes": [
+        "torch.float16"
+      ],
+      "num_timesteps": 30,
+      "guidance_scale": 1.5,
+      "seed": 42,
+      "total_duration_sec": 68.06,
+      "sampling_duration_sec": 67.75,
+      "preprocess_duration_sec": 0.31,
+      "output_size": [
+        576,
+        771
+      ],
+      "pixel_min": 9,
+      "pixel_max": 249,
+      "pixel_mean": 208.75,
+      "vram": {
+        "allocated_mb": 2118.6,
+        "reserved_mb": 3686.0,
+        "max_allocated_mb": 3026.9,
+        "max_reserved_mb": 3686.0
+      },
+      "warnings": [],
+      "errors": [],
+      "output_file": "05a_vton_probe_shoes_on_trousers.png"
+    },
+    "P6_vton_only_combined_5items": {
+      "status": "success",
+      "track": "genuine_vton",
+      "description": "Test 4A (Pure VTON-only 5-item chain): P4 (Shirt+Jacket+Trousers+Scarf VTON) -> Burgundy Sneakers (3066)",
+      "category": "bottoms",
+      "garment_photo_type": "flat-lay",
+      "actual_dtype": "torch.float16",
+      "model_param_dtypes": [
+        "torch.float16"
+      ],
+      "num_timesteps": 30,
+      "guidance_scale": 1.5,
+      "seed": 42,
+      "total_duration_sec": 68.0,
+      "sampling_duration_sec": 67.69,
+      "preprocess_duration_sec": 0.31,
+      "output_size": [
+        576,
+        771
+      ],
+      "pixel_min": 0,
+      "pixel_max": 251,
+      "pixel_mean": 196.7,
+      "vram": {
+        "allocated_mb": 2118.6,
+        "reserved_mb": 3686.0,
+        "max_allocated_mb": 3026.9,
+        "max_reserved_mb": 3686.0
+      },
+      "warnings": [],
+      "errors": [],
+      "output_file": "06a_vton_only_combined_5items.png"
+    }
+  },
+  "coordinate_placements": {
+    "scarf_cutout": {
+      "bbox_xyxy": [
+        126,
+        83,
+        616,
+        796
+      ],
+      "crop_size": [
+        490,
+        713
+      ],
+      "foreground_px": 264470,
+      "loop_anchor_frac": [
+        0.484,
+        0.223
+      ]
+    },
+    "shoes_cutout": {
+      "pair_bbox_xyxy": [
+        49,
+        338,
+        688,
+        718
+      ],
+      "isolated_front_shoe_bbox_xyxy": [
+        48,
+        385,
+        689,
+        720
+      ],
+      "single_shoe_size": [
+        641,
+        335
+      ],
+      "camera_angle_limitation": "3/4 side-angle catalog photo placed on straight-on front-facing mannequin; mirrored from unoccluded foreground shoe."
+    },
+    "C1a_coord_scarf_on_P2": {
+      "track": "coordinate_placement",
+      "output_file": "04b_coord_scarf_on_P2.png",
+      "method": "coordinate_based_dwpose_neck_shoulder_with_head_mask",
+      "neck_xy": [
+        286.9,
+        181.7
+      ],
+      "shoulder_span_px": 112.5,
+      "placed_bbox_xyxy": [
+        237,
+        152,
+        340,
+        302
+      ],
+      "head_protection_pixels": 398
+    },
+    "C1b_coord_scarf_on_P3": {
+      "track": "coordinate_placement",
+      "output_file": "04c_coord_scarf_on_P3.png",
+      "method": "coordinate_based_dwpose_neck_shoulder_with_head_mask",
+      "neck_xy": [
+        285.5,
+        181.8
+      ],
+      "shoulder_span_px": 112.3,
+      "placed_bbox_xyxy": [
+        236,
+        152,
+        339,
+        302
+      ],
+      "head_protection_pixels": 363
+    },
+    "C2_coord_shoes_on_R2": {
+      "track": "coordinate_placement",
+      "output_file": "05b_coord_shoes_on_R2.png",
+      "method": "coordinate_based_dwpose_ankles_with_feet_and_trouser_hem_mask",
+      "r_ankle_viewer_left_xy": [
+        263.4,
+        684.7
+      ],
+      "l_ankle_viewer_right_xy": [
+        311.3,
+        681.4
+      ],
+      "ground_y": 736,
+      "shoe_rendered_size": [
+        57,
+        64
+      ],
+      "viewer_left_bbox_xyxy": [
+        229,
+        674,
+        286,
+        738
+      ],
+      "viewer_right_bbox_xyxy": [
+        288,
+        674,
+        345,
+        738
+      ],
+      "trouser_hem_occlusion_pixels": 29756,
+      "feet_mask_pixels": 2548
+    },
+    "C3a_hybrid_on_P2": {
+      "track": "hybrid_vton_apparel_plus_coordinate_accessories",
+      "base_vton_file": "03b_vton_shirt_jacket_then_trousers.png",
+      "output_file": "06b_hybrid_P2_vton_apparel_coord_accessories.png",
+      "shoes_placement": {
+        "method": "coordinate_based_dwpose_ankles_with_feet_and_trouser_hem_mask",
+        "r_ankle_viewer_left_xy": [
+          263.0,
+          682.7
+        ],
+        "l_ankle_viewer_right_xy": [
+          309.7,
+          679.4
+        ],
+        "ground_y": 735,
+        "shoe_rendered_size": [
+          55,
+          65
+        ],
+        "viewer_left_bbox_xyxy": [
+          230,
+          672,
+          285,
+          737
+        ],
+        "viewer_right_bbox_xyxy": [
+          288,
+          672,
+          343,
+          737
+        ],
+        "trouser_hem_occlusion_pixels": 29993,
+        "feet_mask_pixels": 2475
+      }
+    },
+    "C3b_hybrid_on_P3": {
+      "track": "hybrid_vton_apparel_plus_coordinate_accessories",
+      "base_vton_file": "03c_vton_shirt_trousers_then_jacket.png",
+      "output_file": "06c_hybrid_P3_vton_apparel_coord_accessories.png",
+      "shoes_placement": {
+        "method": "coordinate_based_dwpose_ankles_with_feet_and_trouser_hem_mask",
+        "r_ankle_viewer_left_xy": [
+          262.7,
+          683.5
+        ],
+        "l_ankle_viewer_right_xy": [
+          310.6,
+          679.0
+        ],
+        "ground_y": 735,
+        "shoe_rendered_size": [
+          56,
+          65
+        ],
+        "viewer_left_bbox_xyxy": [
+          229,
+          672,
+          285,
+          737
+        ],
+        "viewer_right_bbox_xyxy": [
+          288,
+          672,
+          344,
+          737
+        ],
+        "trouser_hem_occlusion_pixels": 29801,
+        "feet_mask_pixels": 2336
+      }
+    }
+  },
+  "region_analyses": {
+    "R2_shirt_trousers": {
+      "dwpose_detected_count": 18,
+      "dwpose_sec": 0.104,
+      "human_parser_sec": 0.078,
+      "human_parser_classes": {
+        "background": {
+          "id": 0,
+          "pixels": 365940,
+          "pct": 82.4
+        },
+        "face": {
+          "id": 1,
+          "pixels": 297,
+          "pct": 0.07
+        },
+        "hair": {
+          "id": 2,
+          "pixels": 2015,
+          "pct": 0.45
+        },
+        "top": {
+          "id": 3,
+          "pixels": 41281,
+          "pct": 9.3
+        },
+        "pants": {
+          "id": 6,
+          "pixels": 29756,
+          "pct": 6.7
+        },
+        "hands": {
+          "id": 13,
+          "pixels": 2236,
+          "pct": 0.5
+        },
+        "feet": {
+          "id": 15,
+          "pixels": 2548,
+          "pct": 0.57
+        },
+        "torso": {
+          "id": 16,
+          "pixels": 23,
+          "pct": 0.01
+        }
+      },
+      "metrics": {
+        "trousers": {
+          "detected": true,
+          "trouser_top_y": 398,
+          "trouser_bottom_y": 681,
+          "hip_y": 382.3,
+          "ankle_y": 683.0,
+          "waist_minus_hip_px": 15.7,
+          "hip_to_ankle_coverage_pct": 94.1,
+          "trouser_pixels": 29756
+        },
+        "feet_pixels_total": 2548,
+        "feet_pixels_below_trouser_hem": 2548,
+        "head_l1_diff_vs_mannequin": 1.51,
+        "background_l1_diff_vs_mannequin": 0.83
+      }
+    },
+    "P2_shirt_jacket_trousers": {
+      "dwpose_detected_count": 18,
+      "dwpose_sec": 0.099,
+      "human_parser_sec": 0.073,
+      "human_parser_classes": {
+        "background": {
+          "id": 0,
+          "pixels": 368619,
+          "pct": 83.0
+        },
+        "face": {
+          "id": 1,
+          "pixels": 27,
+          "pct": 0.01
+        },
+        "hair": {
+          "id": 2,
+          "pixels": 371,
+          "pct": 0.08
+        },
+        "top": {
+          "id": 3,
+          "pixels": 39035,
+          "pct": 8.79
+        },
+        "pants": {
+          "id": 6,
+          "pixels": 29993,
+          "pct": 6.75
+        },
+        "hands": {
+          "id": 13,
+          "pixels": 2423,
+          "pct": 0.55
+        },
+        "feet": {
+          "id": 15,
+          "pixels": 2475,
+          "pct": 0.56
+        },
+        "torso": {
+          "id": 16,
+          "pixels": 1153,
+          "pct": 0.26
+        }
+      },
+      "metrics": {
+        "trousers": {
+          "detected": true,
+          "trouser_top_y": 313,
+          "trouser_bottom_y": 680,
+          "hip_y": 379.9,
+          "ankle_y": 681.1,
+          "waist_minus_hip_px": -66.9,
+          "hip_to_ankle_coverage_pct": 99.6,
+          "trouser_pixels": 29993
+        },
+        "feet_pixels_total": 2475,
+        "feet_pixels_below_trouser_hem": 2475,
+        "head_l1_diff_vs_mannequin": 5.35,
+        "background_l1_diff_vs_mannequin": 1.07
+      }
+    },
+    "P3_shirt_trousers_jacket": {
+      "dwpose_detected_count": 18,
+      "dwpose_sec": 0.099,
+      "human_parser_sec": 0.077,
+      "human_parser_classes": {
+        "background": {
+          "id": 0,
+          "pixels": 369137,
+          "pct": 83.12
+        },
+        "face": {
+          "id": 1,
+          "pixels": 14,
+          "pct": 0.0
+        },
+        "hair": {
+          "id": 2,
+          "pixels": 349,
+          "pct": 0.08
+        },
+        "top": {
+          "id": 3,
+          "pixels": 39568,
+          "pct": 8.91
+        },
+        "pants": {
+          "id": 6,
+          "pixels": 29801,
+          "pct": 6.71
+        },
+        "hands": {
+          "id": 13,
+          "pixels": 2287,
+          "pct": 0.51
+        },
+        "feet": {
+          "id": 15,
+          "pixels": 2336,
+          "pct": 0.53
+        },
+        "torso": {
+          "id": 16,
+          "pixels": 604,
+          "pct": 0.14
+        }
+      },
+      "metrics": {
+        "trousers": {
+          "detected": true,
+          "trouser_top_y": 399,
+          "trouser_bottom_y": 681,
+          "hip_y": 379.2,
+          "ankle_y": 681.2,
+          "waist_minus_hip_px": 19.8,
+          "hip_to_ankle_coverage_pct": 93.4,
+          "trouser_pixels": 29801
+        },
+        "feet_pixels_total": 2336,
+        "feet_pixels_below_trouser_hem": 2336,
+        "head_l1_diff_vs_mannequin": 2.74,
+        "background_l1_diff_vs_mannequin": 1.13
+      }
+    },
+    "P4_vton_scarf_probe": {
+      "dwpose_detected_count": 18,
+      "dwpose_sec": 0.099,
+      "human_parser_sec": 0.077,
+      "human_parser_classes": {
+        "background": {
+          "id": 0,
+          "pixels": 369241,
+          "pct": 83.14
+        },
+        "face": {
+          "id": 1,
+          "pixels": 36,
+          "pct": 0.01
+        },
+        "hair": {
+          "id": 2,
+          "pixels": 67,
+          "pct": 0.02
+        },
+        "top": {
+          "id": 3,
+          "pixels": 39977,
+          "pct": 9.0
+        },
+        "pants": {
+          "id": 6,
+          "pixels": 29795,
+          "pct": 6.71
+        },
+        "hands": {
+          "id": 13,
+          "pixels": 2446,
+          "pct": 0.55
+        },
+        "feet": {
+          "id": 15,
+          "pixels": 2333,
+          "pct": 0.53
+        },
+        "torso": {
+          "id": 16,
+          "pixels": 201,
+          "pct": 0.05
+        }
+      },
+      "metrics": {
+        "trousers": {
+          "detected": true,
+          "trouser_top_y": 400,
+          "trouser_bottom_y": 680,
+          "hip_y": 381.3,
+          "ankle_y": 681.9,
+          "waist_minus_hip_px": 18.7,
+          "hip_to_ankle_coverage_pct": 93.2,
+          "trouser_pixels": 29795
+        },
+        "feet_pixels_total": 2333,
+        "feet_pixels_below_trouser_hem": 2333,
+        "head_l1_diff_vs_mannequin": 16.93,
+        "background_l1_diff_vs_mannequin": 1.32
+      }
+    },
+    "P5_vton_shoes_probe": {
+      "dwpose_detected_count": 18,
+      "dwpose_sec": 0.1,
+      "human_parser_sec": 0.078,
+      "human_parser_classes": {
+        "background": {
+          "id": 0,
+          "pixels": 366012,
+          "pct": 82.42
+        },
+        "face": {
+          "id": 1,
+          "pixels": 298,
+          "pct": 0.07
+        },
+        "hair": {
+          "id": 2,
+          "pixels": 1934,
+          "pct": 0.44
+        },
+        "top": {
+          "id": 3,
+          "pixels": 41290,
+          "pct": 9.3
+        },
+        "pants": {
+          "id": 6,
+          "pixels": 29756,
+          "pct": 6.7
+        },
+        "hands": {
+          "id": 13,
+          "pixels": 2240,
+          "pct": 0.5
+        },
+        "feet": {
+          "id": 15,
+          "pixels": 2543,
+          "pct": 0.57
+        },
+        "torso": {
+          "id": 16,
+          "pixels": 23,
+          "pct": 0.01
+        }
+      },
+      "metrics": {
+        "trousers": {
+          "detected": true,
+          "trouser_top_y": 398,
+          "trouser_bottom_y": 681,
+          "hip_y": 382.2,
+          "ankle_y": 682.8,
+          "waist_minus_hip_px": 15.8,
+          "hip_to_ankle_coverage_pct": 94.1,
+          "trouser_pixels": 29756
+        },
+        "feet_pixels_total": 2543,
+        "feet_pixels_below_trouser_hem": 2543,
+        "head_l1_diff_vs_mannequin": 1.66,
+        "background_l1_diff_vs_mannequin": 0.95
+      }
+    },
+    "P6_vton_only_combined": {
+      "dwpose_detected_count": 18,
+      "dwpose_sec": 0.101,
+      "human_parser_sec": 0.076,
+      "human_parser_classes": {
+        "background": {
+          "id": 0,
+          "pixels": 369244,
+          "pct": 83.15
+        },
+        "face": {
+          "id": 1,
+          "pixels": 31,
+          "pct": 0.01
+        },
+        "hair": {
+          "id": 2,
+          "pixels": 73,
+          "pct": 0.02
+        },
+        "top": {
+          "id": 3,
+          "pixels": 39965,
+          "pct": 9.0
+        },
+        "pants": {
+          "id": 6,
+          "pixels": 29805,
+          "pct": 6.71
+        },
+        "hands": {
+          "id": 13,
+          "pixels": 2446,
+          "pct": 0.55
+        },
+        "feet": {
+          "id": 15,
+          "pixels": 2326,
+          "pct": 0.52
+        },
+        "torso": {
+          "id": 16,
+          "pixels": 206,
+          "pct": 0.05
+        }
+      },
+      "metrics": {
+        "trousers": {
+          "detected": true,
+          "trouser_top_y": 400,
+          "trouser_bottom_y": 680,
+          "hip_y": 381.2,
+          "ankle_y": 682.0,
+          "waist_minus_hip_px": 18.8,
+          "hip_to_ankle_coverage_pct": 93.1,
+          "trouser_pixels": 29805
+        },
+        "feet_pixels_total": 2326,
+        "feet_pixels_below_trouser_hem": 2326,
+        "head_l1_diff_vs_mannequin": 15.38,
+        "background_l1_diff_vs_mannequin": 1.49
+      }
+    }
+  },
+  "errors": [],
+  "install_and_download_sec": 74.26,
+  "pipeline_call_signature": "(self, person_image: PIL.Image.Image, garment_image: PIL.Image.Image, category: Literal['tops', 'bottoms', 'one-pieces'], garment_photo_type: Literal['model', 'flat-lay'] = 'model', num_samples: int = 1, num_timesteps: int = 30, guidance_scale: float = 1.5, skip_cfg_last_n_steps: int = 1, seed: int = 42, segmentation_free: bool = True) -> fashn_vton.pipeline.PipelineOutput",
+  "pipeline_category_labels": {
+    "tops": 1,
+    "bottoms": 2,
+    "one-pieces": 3
+  },
+  "pipeline_load": {
+    "duration_sec": 12.79,
+    "actual_inference_dtype": "torch.float16",
+    "model_param_dtypes": [
+      "torch.float16"
+    ],
+    "vram": {
+      "allocated_mb": 2109.5,
+      "reserved_mb": 2292.0,
+      "max_allocated_mb": 3727.8,
+      "max_reserved_mb": 3996.0
+    }
+  },
+  "executed_unique_vton_pass_count": 6,
+  "executed_unique_vton_passes": [
+    "P1_shirt_then_jacket",
+    "P2_shirt_jacket_then_trousers",
+    "P3_shirt_trousers_then_jacket",
+    "P4_vton_probe_scarf_on_outfit",
+    "P5_vton_probe_shoes_on_trousers",
+    "P6_vton_only_combined_5items"
+  ]
+}

@@ -164,11 +164,19 @@ class ApiFlowTests(unittest.TestCase):
         assert response.status_code == 200, response.text
         return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
-    def _add(self, headers, category, color, name=None):
+    def _add(self, headers, category, color, name=None, color_label=None, style=None):
+        data = {
+            "category_id": str(self.category_ids[category]),
+            "item_name": name or category,
+        }
+        if color_label is not None:
+            data["color"] = color_label
+        if style is not None:
+            data["style"] = style
         response = self.client.post(
             "/clothing",
             headers=headers,
-            data={"category_id": str(self.category_ids[category]), "item_name": name or category},
+            data=data,
             files={"image": (f"{category}.png", _png(color), "image/png")},
         )
         self.assertEqual(201, response.status_code, response.text)
@@ -441,6 +449,246 @@ class ApiFlowTests(unittest.TestCase):
             files={"image": ("x.png", b"not an image", "image/png")},
         )
         self.assertEqual(422, response.status_code)
+
+    # --- selection-based complete outfit generation & AI editing ----------
+    def test_generate_outfits_from_selection_and_privacy(self):
+        headers = self._register("Elena Test", "elena@example.com")
+        kameez = self._add(headers, "Kameez", (20, 20, 20), "Black Kameez", "Black", "semi-formal")
+        shirt1 = self._add(headers, "Tops", (25, 25, 25), "Black Shirt", "Black", "casual")
+        shirt2 = self._add(headers, "Tops", (245, 245, 240), "White Shirt", "White", "casual")
+        beige_trousers = self._add(headers, "Bottoms", (215, 195, 160), "Beige Trousers", "Beige", "semi-formal")
+        white_trousers = self._add(headers, "Bottoms", (245, 245, 240), "White Trousers", "White", "semi-formal")
+        jeans = self._add(headers, "Bottoms", (35, 65, 130), "Blue Jeans", "Blue", "casual")
+        skirt = self._add(headers, "Bottoms", (210, 185, 155), "Beige Skirt", "Beige", "semi-formal")
+        handbag = self._add(headers, "Bags", (30, 30, 30), "Black Handbag", "Black", "semi-formal")
+        shoes = self._add(headers, "Shoes", (235, 235, 230), "White Sneakers", "White", "casual")
+        owned = {kameez, shirt1, shirt2, beige_trousers, white_trousers, jeans, skirt, handbag, shoes}
+
+        # Unauthenticated request must fail
+        self.assertIn(
+            self.client.post("/outfits/generate", json={"selected_item_ids": [kameez]}).status_code,
+            (401, 403),
+        )
+        # Another user cannot generate outfits with Elena's items
+        self.assertEqual(
+            422,
+            self.client.post(
+                "/outfits/generate",
+                headers=self.bob,
+                json={"selected_item_ids": [kameez]},
+            ).status_code,
+        )
+
+        # 1. Single item selected -> multiple complete outfits retaining kameez
+        one = self.client.post(
+            "/outfits/generate",
+            headers=headers,
+            json={"selected_item_ids": [kameez], "max_results": 5},
+        )
+        self.assertEqual(200, one.status_code, one.text)
+        one_body = one.json()
+        self.assertGreaterEqual(len(one_body["outfits"]), 3)
+        for outfit in one_body["outfits"]:
+            self.assertIn(kameez, outfit["item_ids"])
+            self.assertGreaterEqual(outfit["piece_count"], 2)
+            self.assertTrue(set(outfit["item_ids"]) <= owned)
+            self.assertEqual(len(outfit["item_ids"]), len(outfit["items"]))
+
+        # 2. Two shirts + one jeans + one handbag -> two complete outfit alternatives
+        two = self.client.post(
+            "/outfits/generate",
+            headers=headers,
+            json={"selected_item_ids": [shirt1, shirt2, jeans, handbag], "max_results": 6},
+        )
+        self.assertEqual(200, two.status_code, two.text)
+        two_outfits = two.json()["outfits"]
+        self.assertEqual(2, len(two_outfits))
+        for outfit in two_outfits:
+            ids = set(outfit["item_ids"])
+            self.assertFalse({shirt1, shirt2} <= ids)
+            self.assertIn(jeans, ids)
+            self.assertIn(handbag, ids)
+
+        # 3. Two shirts + jeans + skirt + handbag -> 4 valid combinations
+        four = self.client.post(
+            "/outfits/generate",
+            headers=headers,
+            json={"selected_item_ids": [shirt1, shirt2, jeans, skirt, handbag], "max_results": 8},
+        )
+        self.assertEqual(200, four.status_code, four.text)
+        four_outfits = four.json()["outfits"]
+        self.assertEqual(4, len(four_outfits))
+        pairs = {
+            (shirt1 if shirt1 in o["item_ids"] else shirt2, jeans if jeans in o["item_ids"] else skirt)
+            for o in four_outfits
+        }
+        self.assertEqual({(shirt1, jeans), (shirt1, skirt), (shirt2, jeans), (shirt2, skirt)}, pairs)
+
+        # 4. Complete fixed outfit (shirt + muffler + pants + cap + bag + shoes) -> EXACTLY ONE outfit
+        muffler = self._add(headers, "Dupatta", (120, 120, 120), "Grey Muffler", "Grey", "casual")
+        cap = self._add(headers, "Accessories", (30, 30, 30), "Black Cap", "Black", "casual")
+        self._add(headers, "Outerwear", (40, 60, 110), "Denim Jacket", "Blue", "casual")
+        complete_ids = [shirt1, muffler, beige_trousers, cap, handbag, shoes]
+        fixed = self.client.post(
+            "/outfits/generate",
+            headers=headers,
+            json={"selected_item_ids": complete_ids, "max_results": 8},
+        )
+        self.assertEqual(200, fixed.status_code, fixed.text)
+        fixed_body = fixed.json()
+        self.assertEqual(1, len(fixed_body["outfits"]))
+        self.assertEqual(set(complete_ids), set(fixed_body["outfits"][0]["item_ids"]))
+        self.assertEqual([], fixed_body["outfits"][0]["added_item_ids"])
+
+    def test_ai_edit_outfit_save_and_feedback_flow(self):
+        headers = self._register("Farah Test", "farah@example.com")
+        sweater = self._add(headers, "Tops", (130, 130, 130), "Grey Sweater", "Grey", "semi-formal")
+        jeans = self._add(headers, "Bottoms", (35, 65, 130), "Blue Jeans", "Blue", "casual")
+        black_trousers = self._add(headers, "Bottoms", (20, 20, 20), "Black Trousers", "Black", "festive")
+        beige_trousers = self._add(headers, "Bottoms", (220, 200, 165), "Beige Trousers", "Beige", "semi-formal")
+        skirt = self._add(headers, "Bottoms", (200, 175, 150), "Pleated Skirt", "Beige", "semi-formal")
+        bag = self._add(headers, "Bags", (45, 35, 30), "Brown Handbag", "Brown", "semi-formal")
+        heels = self._add(headers, "Shoes", (20, 20, 20), "Black Heels", "Black", "festive")
+        sneakers = self._add(headers, "Shoes", (245, 245, 240), "White Sneakers", "White", "casual")
+
+        # Privacy check: Bob cannot AI-edit Farah's items
+        self.assertEqual(
+            422,
+            self.client.post(
+                "/outfits/ai-edit",
+                headers=self.bob,
+                json={"current_item_ids": [sweater, jeans], "instruction": "Add a bag"},
+            ).status_code,
+        )
+
+        # 1. Add a complementary bag
+        added = self.client.post(
+            "/outfits/ai-edit",
+            headers=headers,
+            json={
+                "current_item_ids": [sweater, jeans, sneakers],
+                "locked_item_ids": [sweater],
+                "instruction": "Add a bag that complements this look.",
+            },
+        )
+        self.assertEqual(200, added.status_code, added.text)
+        added_body = added.json()
+        self.assertTrue(added_body["modified"])
+        self.assertIn(bag, added_body["outfit"]["item_ids"])
+        self.assertTrue({sweater, jeans, sneakers} < set(added_body["outfit"]["item_ids"]))
+
+        # 2. Pair the same sweater with a skirt instead of jeans
+        swapped = self.client.post(
+            "/outfits/ai-edit",
+            headers=headers,
+            json={
+                "current_item_ids": [sweater, jeans, bag],
+                "locked_item_ids": [sweater],
+                "instruction": "Can you pair the same sweater with a skirt instead of jeans?",
+            },
+        )
+        self.assertEqual(200, swapped.status_code, swapped.text)
+        swapped_body = swapped.json()
+        self.assertTrue(swapped_body["modified"])
+        self.assertIn(sweater, swapped_body["outfit"]["item_ids"])
+        self.assertIn(skirt, swapped_body["outfit"]["item_ids"])
+        self.assertIn(bag, swapped_body["outfit"]["item_ids"])
+        self.assertNotIn(jeans, swapped_body["outfit"]["item_ids"])
+
+        # 3. Replace black trousers with something lighter
+        lighter = self.client.post(
+            "/outfits/ai-edit",
+            headers=headers,
+            json={
+                "current_item_ids": [sweater, black_trousers, bag],
+                "locked_item_ids": [sweater],
+                "instruction": "Replace the black trousers with something lighter.",
+            },
+        )
+        self.assertEqual(200, lighter.status_code, lighter.text)
+        lighter_body = lighter.json()
+        self.assertTrue(lighter_body["modified"])
+        self.assertIn(beige_trousers, lighter_body["outfit"]["item_ids"])
+        self.assertNotIn(black_trousers, lighter_body["outfit"]["item_ids"])
+
+        # 4. Make outfit more casual
+        casual = self.client.post(
+            "/outfits/ai-edit",
+            headers=headers,
+            json={
+                "current_item_ids": [sweater, black_trousers, heels],
+                "locked_item_ids": [sweater],
+                "instruction": "Make this outfit more casual.",
+            },
+        )
+        self.assertEqual(200, casual.status_code, casual.text)
+        casual_body = casual.json()
+        self.assertTrue(casual_body["modified"])
+        self.assertIn(sweater, casual_body["outfit"]["item_ids"])
+        self.assertNotEqual(
+            {sweater, black_trousers, heels}, set(casual_body["outfit"]["item_ids"])
+        )
+
+        # 5. Remove the handbag
+        removed = self.client.post(
+            "/outfits/ai-edit",
+            headers=headers,
+            json={
+                "current_item_ids": [sweater, jeans, bag],
+                "locked_item_ids": [sweater],
+                "instruction": "Remove the handbag.",
+            },
+        )
+        self.assertEqual(200, removed.status_code, removed.text)
+        removed_body = removed.json()
+        self.assertTrue(removed_body["modified"])
+        self.assertEqual({sweater, jeans}, set(removed_body["outfit"]["item_ids"]))
+
+        # 6. Request unavailable clothing (dupatta is not in Farah's wardrobe)
+        missing = self.client.post(
+            "/outfits/ai-edit",
+            headers=headers,
+            json={
+                "current_item_ids": [sweater, jeans],
+                "instruction": "Add a dupatta to this outfit.",
+            },
+        )
+        self.assertEqual(200, missing.status_code, missing.text)
+        missing_body = missing.json()
+        self.assertFalse(missing_body["modified"])
+        self.assertEqual("no_match", missing_body["status"])
+        self.assertIsNone(missing_body["outfit"])
+        self.assertIn("dupatta", missing_body["message"].lower())
+
+        # 7. Save modified outfit & send like/dislike feedback
+        final_ids = swapped_body["outfit"]["item_ids"]
+        saved = self.client.post(
+            "/outfits/",
+            headers=headers,
+            json={
+                "outfit_name": "Edited Sweater & Skirt Look",
+                "occasions": ["Casual"],
+                "item_ids": final_ids,
+            },
+        )
+        self.assertEqual(201, saved.status_code, saved.text)
+        self.assertEqual(set(final_ids), {i["ItemId"] for i in saved.json()["Items"]})
+
+        liked = self.client.post(
+            "/recommendations/feedback",
+            headers=headers,
+            json={"item_ids": final_ids, "action": "like"},
+        )
+        self.assertEqual(200, liked.status_code, liked.text)
+        self.assertTrue(liked.json()["liked"])
+
+        disliked = self.client.post(
+            "/recommendations/feedback",
+            headers=headers,
+            json={"item_ids": final_ids, "action": "dislike"},
+        )
+        self.assertEqual(200, disliked.status_code, disliked.text)
+        self.assertFalse(disliked.json()["liked"])
 
 
 if __name__ == "__main__":

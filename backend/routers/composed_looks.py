@@ -1,6 +1,4 @@
-"""Styled look image: the user's own garment photos composed on an invisible
-mannequin (free and local; see ml/inference/outfit_composer.py). Cached per
-user + item set, so each look is rendered once."""
+"""Compose the user's own garment photos into a flat-lay board or layout preview."""
 import hashlib
 import io
 import logging
@@ -26,12 +24,12 @@ if str(ML_DIR) not in sys.path:
 UPLOAD_DIRECTORY = Path(__file__).resolve().parents[1] / "uploads"
 CUTOUT_DIRECTORY = UPLOAD_DIRECTORY / "cutouts"
 LOOK_DIRECTORY = UPLOAD_DIRECTORY / "styled_looks"
-COMPOSER_VERSION = "c6"
+COMPOSER_VERSION = "c7"
 
 
 class StyledLookRequest(BaseModel):
-    item_ids: list[int] = Field(min_length=1, max_length=8)
-    # "board": clean flat-lay collage (default); "body": invisible mannequin
+    item_ids: list[int] = Field(min_length=1, max_length=24)
+    # "board": separated flat-lay cards (default); "body": local garment layout
     style: Literal["board", "body"] = "board"
 
 

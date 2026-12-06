@@ -7,6 +7,7 @@ from routers.clothing import router as clothing_router
 from routers.outfits import router as outfits_router
 from routers.recommendations import router as recommendations_router
 from routers.composed_looks import router as styled_looks_router
+from routers.mannequin_vton import router as mannequin_vton_router
 from routers.assistant import router as assistant_router
 
 app = FastAPI(
@@ -17,6 +18,7 @@ app = FastAPI(
 app.include_router(auth_router)
 app.include_router(clothing_router)
 app.include_router(styled_looks_router)
+app.include_router(mannequin_vton_router)
 app.include_router(outfits_router)
 app.include_router(recommendations_router)
 app.include_router(assistant_router)

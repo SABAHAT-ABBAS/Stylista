@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  BackHandler,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -14,6 +15,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  Vibration,
   View,
   useWindowDimensions,
   type ViewInstance,
@@ -50,6 +52,7 @@ import {
 } from '@/lib/wardrobe-search';
 
 const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
+const LONG_PRESS_DELAY_MS = 350;
 const SORT_MENU_WIDTH = 248;
 const SORT_MENU_HEIGHT = 232;
 type FavoriteToastState = {
@@ -137,6 +140,7 @@ export default function WardrobeScreen() {
   const [selectedItemIds, setSelectedItemIds] = useState<Set<number>>(
     () => new Set()
   );
+  const suppressNextPressRef = useRef<number | null>(null);
   const [bulkDeleting, setBulkDeleting] = useState(false);
 
   const editingItem = items.find((item) => item.ItemId === editingItemId);
@@ -167,6 +171,21 @@ export default function WardrobeScreen() {
     },
     []
   );
+
+  useEffect(() => {
+    if (!selectionMode) {
+      return undefined;
+    }
+    const subscription = BackHandler.addEventListener(
+      'hardwareBackPress',
+      () => {
+        setSelectionMode(false);
+        setSelectedItemIds(new Set());
+        return true;
+      }
+    );
+    return () => subscription.remove();
+  }, [selectionMode]);
 
   async function retrieveWardrobe(): Promise<{
     token: string;
@@ -779,6 +798,64 @@ export default function WardrobeScreen() {
     );
   }
 
+  function exitSelectionMode(): void {
+    setSelectionMode(false);
+    setSelectedItemIds(new Set());
+  }
+
+  function handleItemLongPress(itemId: number): void {
+    suppressNextPressRef.current = itemId;
+    if (Platform.OS !== 'web') {
+      try {
+        Vibration.vibrate(25);
+      } catch {
+        // Ignore vibration failures on devices without haptic motor.
+      }
+    }
+    setSelectionMode(true);
+    setSelectedItemIds((current) => {
+      const next = new Set(current);
+      next.add(itemId);
+      return next;
+    });
+  }
+
+  function handleItemPressOut(itemId: number): void {
+    if (suppressNextPressRef.current === itemId) {
+      setTimeout(() => {
+        if (suppressNextPressRef.current === itemId) {
+          suppressNextPressRef.current = null;
+        }
+      }, 50);
+    }
+  }
+
+  function handleItemPress(itemId: number): void {
+    if (suppressNextPressRef.current === itemId) {
+      suppressNextPressRef.current = null;
+      return;
+    }
+    if (selectionMode) {
+      toggleSelection(itemId);
+    } else {
+      router.push({
+        pathname: '/clothing/[itemId]',
+        params: { itemId: String(itemId) },
+      });
+    }
+  }
+
+  function handleCreateOutfitFromSelection(): void {
+    const ids = Array.from(selectedItemIds);
+    if (ids.length === 0) {
+      return;
+    }
+    router.push({
+      pathname: '/generated-outfits',
+      params: { itemIds: ids.join(',') },
+    });
+  }
+
   function toggleSelection(itemId: number): void {
     setSelectedItemIds((current) => {
       const next = new Set(current);
@@ -934,6 +1011,63 @@ export default function WardrobeScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
+      {selectionMode ? (
+        <View accessibilityRole="toolbar" style={styles.selectionTopBar}>
+          <View style={styles.selectionTopRow}>
+            <View style={styles.selectionTopLeft}>
+              <Pressable
+                accessibilityLabel="Exit selection mode"
+                accessibilityRole="button"
+                onPress={exitSelectionMode}
+                style={styles.selectionBackButton}
+              >
+                <Text style={styles.selectionBackIcon}>←</Text>
+              </Pressable>
+              <Text style={styles.selectionTopCount}>
+                {selectedItemIds.size} selected
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{
+                disabled: selectedItemIds.size === 0 || bulkDeleting,
+              }}
+              disabled={selectedItemIds.size === 0 || bulkDeleting}
+              onPress={handleCreateOutfitFromSelection}
+              style={[
+                styles.createOutfitButton,
+                (selectedItemIds.size === 0 || bulkDeleting) &&
+                  styles.disabledButton,
+              ]}
+            >
+              <Text style={styles.createOutfitText}>CREATE OUTFIT</Text>
+            </Pressable>
+          </View>
+          <View style={styles.selectionTopActions}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={visibleItems.length === 0 || bulkDeleting}
+              onPress={toggleSelectAllVisible}
+              style={styles.selectionTopChip}
+            >
+              <Text style={styles.selectionTopChipText}>
+                {visibleItems.length > 0 &&
+                visibleItems.every((item) => selectedItemIds.has(item.ItemId))
+                  ? 'DESELECT ALL'
+                  : 'SELECT ALL'}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={bulkDeleting}
+              onPress={exitSelectionMode}
+              style={styles.selectionTopChip}
+            >
+              <Text style={styles.selectionTopChipText}>CLEAR SELECTION</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
       <ScrollView
         contentContainerStyle={[
           styles.content,
@@ -1261,16 +1395,24 @@ export default function WardrobeScreen() {
               <Pressable
                 accessibilityRole="button"
                 onPress={() => {
-                  setSelectionMode((current) => !current);
-                  setSelectedItemIds(new Set());
+                  if (selectionMode) {
+                    exitSelectionMode();
+                  } else {
+                    setSelectionMode(true);
+                  }
                 }}
                 style={styles.smallAction}
               >
                 <Text style={styles.smallActionText}>
-                  {selectionMode ? 'CANCEL SELECT' : 'SELECT'}
+                  {selectionMode ? 'DONE' : 'SELECT'}
                 </Text>
               </Pressable>
             </View>
+            {!selectionMode && items.length > 0 ? (
+              <Text style={styles.longPressHint}>
+                Long-press any piece to select items for an outfit.
+              </Text>
+            ) : null}
 
             <View style={styles.filterCard}>
               <View style={styles.searchRow}>
@@ -1344,47 +1486,6 @@ export default function WardrobeScreen() {
               </View>
             </View>
 
-            {selectionMode ? (
-              <View style={styles.selectionActions}>
-                <Text style={styles.selectedCount}>
-                  {selectedItemIds.size} selected
-                </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={visibleItems.length === 0 || bulkDeleting}
-                  onPress={toggleSelectAllVisible}
-                  style={styles.smallAction}
-                >
-                  <Text style={styles.smallActionText}>
-                    {visibleItems.length > 0 &&
-                    visibleItems.every((item) =>
-                      selectedItemIds.has(item.ItemId)
-                    )
-                      ? 'DESELECT ALL'
-                      : 'SELECT ALL'}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={selectedItemIds.size === 0 || bulkDeleting}
-                  onPress={confirmBulkDelete}
-                  style={[
-                    styles.deleteSelectedButton,
-                    (selectedItemIds.size === 0 || bulkDeleting) &&
-                      styles.disabledButton,
-                  ]}
-                >
-                  {bulkDeleting ? (
-                    <ActivityIndicator color="#FFFFFF" />
-                  ) : (
-                    <Text style={styles.deleteSelectedText}>
-                      DELETE SELECTED
-                    </Text>
-                  )}
-                </Pressable>
-              </View>
-            ) : null}
-
             {items.length === 0 ? (
               <View style={styles.emptyCard}>
                 <Text style={styles.wardrobeMark}>✦</Text>
@@ -1422,18 +1523,19 @@ export default function WardrobeScreen() {
                       ]}
                     >
                       <Pressable
+                        accessibilityHint={
+                          selectionMode
+                            ? 'Tap to select or deselect this item'
+                            : 'Tap to view details, or press and hold to select'
+                        }
                         accessibilityRole={selectionMode ? 'checkbox' : 'button'}
                         accessibilityState={
                           selectionMode ? { checked: selected } : undefined
                         }
-                        onPress={() =>
-                          selectionMode
-                            ? toggleSelection(item.ItemId)
-                            : router.push({
-                                pathname: '/clothing/[itemId]',
-                                params: { itemId: String(item.ItemId) },
-                              })
-                        }
+                        delayLongPress={LONG_PRESS_DELAY_MS}
+                        onLongPress={() => handleItemLongPress(item.ItemId)}
+                        onPress={() => handleItemPress(item.ItemId)}
+                        onPressOut={() => handleItemPressOut(item.ItemId)}
                         style={styles.itemMain}
                       >
                         {selectionMode ? (
@@ -1579,28 +1681,38 @@ export default function WardrobeScreen() {
       </ScrollView>
       {selectionMode ? (
         <View style={styles.selectionFooter}>
-          <Text style={styles.footerSelectedCount}>
-            {selectedItemIds.size} selected
-          </Text>
+          <Pressable
+            accessibilityRole="button"
+            disabled={selectedItemIds.size === 0 || bulkDeleting}
+            onPress={confirmBulkDelete}
+            style={[
+              styles.deleteSelectedButton,
+              (selectedItemIds.size === 0 || bulkDeleting) &&
+                styles.disabledButton,
+            ]}
+          >
+            {bulkDeleting ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Text style={styles.deleteSelectedText}>DELETE ({selectedItemIds.size})</Text>
+            )}
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityState={{
               disabled: selectedItemIds.size === 0 || bulkDeleting,
             }}
             disabled={selectedItemIds.size === 0 || bulkDeleting}
-            onPress={() =>
-              router.push({
-                pathname: '/outfit-builder',
-                params: { itemIds: Array.from(selectedItemIds).join(',') },
-              })
-            }
+            onPress={handleCreateOutfitFromSelection}
             style={[
               styles.createOutfitButton,
               (selectedItemIds.size === 0 || bulkDeleting) &&
                 styles.disabledButton,
             ]}
           >
-            <Text style={styles.createOutfitText}>CREATE OUTFIT</Text>
+            <Text style={styles.createOutfitText}>
+              CREATE OUTFIT ({selectedItemIds.size})
+            </Text>
           </Pressable>
         </View>
       ) : null}
@@ -2291,6 +2403,76 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 10,
   },
+  selectionTopBar: {
+    backgroundColor: '#FFFFFF',
+    borderBottomColor: authPalette.border,
+    borderBottomWidth: 1,
+    elevation: 4,
+    gap: 10,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    shadowColor: authPalette.charcoal,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    zIndex: 10,
+  },
+  selectionTopRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  selectionTopLeft: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 10,
+  },
+  selectionBackButton: {
+    alignItems: 'center',
+    backgroundColor: '#FAF7F2',
+    borderColor: authPalette.border,
+    borderRadius: 10,
+    borderWidth: 1,
+    height: 36,
+    justifyContent: 'center',
+    width: 36,
+  },
+  selectionBackIcon: {
+    color: authPalette.charcoal,
+    fontSize: 18,
+    fontWeight: '600',
+  },
+  selectionTopCount: {
+    color: authPalette.charcoal,
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  selectionTopActions: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 8,
+  },
+  selectionTopChip: {
+    backgroundColor: '#FAF7F2',
+    borderColor: authPalette.border,
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  selectionTopChipText: {
+    color: authPalette.charcoal,
+    fontSize: 10,
+    fontWeight: '600',
+    letterSpacing: 0.8,
+  },
+  longPressHint: {
+    color: authPalette.muted,
+    fontSize: 12,
+    marginBottom: 12,
+    marginTop: -6,
+  },
   selectionActions: {
     alignItems: 'center',
     flexDirection: 'row',
@@ -2382,6 +2564,7 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   itemCardSelected: {
+    backgroundColor: '#FBF0EC',
     borderColor: authPalette.rose,
     borderWidth: 2,
   },
@@ -2392,12 +2575,13 @@ const styles = StyleSheet.create({
   },
   selectionIndicator: {
     alignItems: 'center',
+    backgroundColor: '#FFFFFF',
     borderColor: authPalette.muted,
-    borderRadius: 5,
-    borderWidth: 1,
-    height: 22,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    height: 24,
     justifyContent: 'center',
-    width: 22,
+    width: 24,
   },
   selectionIndicatorSelected: {
     backgroundColor: authPalette.rose,
