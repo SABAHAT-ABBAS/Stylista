@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { registerHooks } from 'node:module';
+import path from 'node:path';
+import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+import ts from 'typescript';
+
+const frontendRoot = path.resolve(import.meta.dirname, '../../..');
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier.startsWith('@/')) {
+      const target = path.resolve(frontendRoot, 'src', `${specifier.slice(2)}.ts`);
+      return { url: pathToFileURL(target).href, shortCircuit: true };
+    }
+    return nextResolve(specifier, context);
+  },
+  load(url, context, nextLoad) {
+    if (url.endsWith('.ts')) {
+      const source = fs.readFileSync(new URL(url), 'utf8');
+      const output = ts.transpileModule(source, {
+        compilerOptions: {
+          module: ts.ModuleKind.ESNext,
+          target: ts.ScriptTarget.ES2022,
+        },
+      });
+      return { format: 'module', source: output.outputText, shortCircuit: true };
+    }
+    return nextLoad(url, context);
+  },
+});
+
+const { uniqueOutfitsByItems } = await import(
+  pathToFileURL(path.resolve(frontendRoot, 'src/lib/recommendation-results.ts')).href
+);
+
+test('removes exact duplicate outfits regardless of item order', () => {
+  const first = { item_ids: [4, 1, 3], rank_score: 0.9 };
+  const duplicate = { item_ids: [3, 4, 1], rank_score: 0.8 };
+  const distinct = { item_ids: [4, 2, 3], rank_score: 0.7 };
+
+  assert.deepEqual(uniqueOutfitsByItems([first, duplicate, distinct]), [first, distinct]);
+});
+
+test('preserves ranked distinct outfits that share a core garment', () => {
+  const outfits = [
+    { item_ids: [1, 2, 3] },
+    { item_ids: [1, 2, 4] },
+  ];
+
+  assert.deepEqual(uniqueOutfitsByItems(outfits), outfits);
+});

@@ -54,12 +54,14 @@ From the `backend` directory (no SQL Server or model download needed; uses SQLit
 | Endpoint | Purpose |
 |---|---|
 | `POST /recommendations` | Valid 2/3-piece outfits from the user's own wardrobe. Body: `occasion`, `max_results`, `piece_counts`. Every candidate passes structural validation (`require_complete=True`) before the LightGBM model scores it; ranking adds occasion fit (CLIP text prompt) and the user's likes/dislikes. |
-| `POST /recommendations/feedback` | Like (`true`), dislike (`false`) or clear (`null`) a combination. Disliked combinations are never suggested again. |
+| `POST /recommendations/feedback` | Like, dislike or clear a combination. Feedback gradually adjusts later rankings using outfit combinations, categories, colours and styles; it is scoped to the current user. Occasion suitability feedback remains separate and applies only to the selected occasion. |
 | `DELETE /recommendations/feedback` | Clear the current user's feedback. |
 | `POST /recommendations/inspiration` | Upload a photo; returns the most similar wardrobe items per category, marking close matches vs alternatives, plus one suggested look. |
 | `POST /clothing/detect` | Upload a photo; returns the top-3 category suggestions (CLIP zero-shot) and the dominant colour. Used to pre-fill the add-item form. |
 
 New table `dbo.OutfitFeedback` (`migrations/20261204_add_outfit_feedback.sql`, also created by `init_db.py`).
+The `Template` and `Style` feedback columns are added by
+`migrations/20261206_add_taste_feedback_features.sql` and by the idempotent startup schema check.
 Per-item CLIP embeddings and colours are cached in `uploads/features/` so each photo is processed once.
 
 ## Garment model (Stylista V4 unified, added 04 Dec 2026)
@@ -72,9 +74,11 @@ Per-item CLIP embeddings and colours are cached in `uploads/features/` so each p
   such as "Maroon kurti", the colour and a formality style (casual / semi-formal / festive / bridal).
   The response lists the top-3 categories so the app can ask the user to confirm low-confidence picks.
 * Fine class is stored in `ClothingItems.ModelLabel` (added automatically by `init_db.py` / startup).
-* Suggestions use the V4 outfit templates (`ml/inference/stylista_recommender.py`) — desi, western and
+*   Suggestions use the V4 outfit templates (`ml/inference/stylista_recommender.py`) — desi, western and
   fusion looks scored on colour harmony, pattern balance, formality and dupatta coordination — blended
-  with the LightGBM compatibility model, occasion and the user's likes/dislikes.
+  with the LightGBM compatibility model, occasion and the user's progressively learned preferences.
+  Taste feedback is a bounded ranking signal only; it cannot make an invalid outfit valid or bypass
+  occasion-specific restrictions.
 
 ## Styled look image (free, local)
 

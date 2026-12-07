@@ -62,6 +62,7 @@ export type OutfitOccasion =
   | 'Formal'
   | 'Party'
   | 'Wedding'
+  | 'Funeral'
   | 'Daily Wear'
   | 'Festive'
   | 'Travel'
@@ -543,6 +544,8 @@ export function getRecommendations(
     occasion?: string | null;
     max_results?: number;
     piece_counts?: number[];
+    recently_shown?: { item_ids: number[]; style: string }[];
+    variation_seed?: number;
   },
 ): Promise<RecommendationResult> {
   return request<RecommendationResult>('/recommendations', {
@@ -553,13 +556,29 @@ export function getRecommendations(
 }
 
 export type FeedbackAction =
-  'like' | 'dislike' | 'clear' | 'not_for_occasion' | 'good_for_occasion';
+  'like' | 'dislike' | 'clear' | 'not_for_occasion' | 'good_for_occasion' | 'remove_item';
+
+export interface PersistedOutfitFeedback {
+  item_ids: number[];
+  action: 'like' | 'dislike' | 'not_for_occasion';
+  occasion: string | null;
+}
+
+export function getOutfitFeedback(
+  token: string,
+): Promise<{ feedback: PersistedOutfitFeedback[] }> {
+  return request<{ feedback: PersistedOutfitFeedback[] }>(
+    '/recommendations/feedback',
+    { token },
+  );
+}
 
 export function sendOutfitFeedback(
   token: string,
   entry: { item_ids: number[]; template?: string; style?: string },
   action: FeedbackAction,
   occasion?: string | null,
+  itemId?: number,
 ): Promise<{ item_ids: number[]; liked: boolean | null; action: string }> {
   return request('/recommendations/feedback', {
     method: 'POST',
@@ -567,6 +586,7 @@ export function sendOutfitFeedback(
       item_ids: entry.item_ids,
       action,
       occasion: occasion ?? null,
+      item_id: itemId ?? null,
       template: entry.template ?? null,
       style: entry.style ?? null,
     },

@@ -1,8 +1,8 @@
 """Compose the user's own garment photos into a flat-lay board or layout preview."""
 import hashlib
-import io
 import logging
 import sys
+import uuid
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -24,12 +24,12 @@ if str(ML_DIR) not in sys.path:
 UPLOAD_DIRECTORY = Path(__file__).resolve().parents[1] / "uploads"
 CUTOUT_DIRECTORY = UPLOAD_DIRECTORY / "cutouts"
 LOOK_DIRECTORY = UPLOAD_DIRECTORY / "styled_looks"
-COMPOSER_VERSION = "c7"
+COMPOSER_VERSION = "c9"
 
 
 class StyledLookRequest(BaseModel):
     item_ids: list[int] = Field(min_length=1, max_length=24)
-    # "board": separated flat-lay cards (default); "body": local garment layout
+    # "board": composed flat-lay outfit (default); "body": local garment layout
     style: Literal["board", "body"] = "board"
 
 
@@ -52,8 +52,9 @@ def _cutout(item: ClothingItem, category: str = ""):
 
     slot = slot_for(category, item.ItemName or "")
     garment = CUTOUT_DIRECTORY / f"{item.ItemId}-{digest[:16]}-{slot}-garment2.png"
-    if garment.is_file():
-        return Image.open(garment).convert("RGBA"), digest
+    if garment.is_file() and _is_transparent_cutout(garment):
+        with Image.open(garment) as image:
+            return image.convert("RGBA"), digest
     try:
         from inference.garment_extraction import extract_garment
 
@@ -62,21 +63,53 @@ def _cutout(item: ClothingItem, category: str = ""):
         with heavy():
             image = extract_garment(data, slot)
         CUTOUT_DIRECTORY.mkdir(parents=True, exist_ok=True)
-        image.save(garment)
+        temporary = garment.with_suffix(f".{uuid.uuid4().hex}.tmp")
+        try:
+            image.save(temporary, format="PNG")
+            temporary.replace(garment)
+        finally:
+            temporary.unlink(missing_ok=True)
+        if not _is_transparent_cutout(garment):
+            raise ValueError("Garment extraction returned an opaque image.")
         return image, digest
     except Exception:
-        logger.exception("Garment extraction failed; using the plain cut-out")
+        logger.exception("Garment extraction failed; trying background removal")
     path = CUTOUT_DIRECTORY / f"{item.ItemId}-{digest}.png"
-    if not path.is_file():
+    if not path.is_file() or not _is_transparent_cutout(path):
         from routers.clothing import _make_cutout
 
         cut = _make_cutout(data)
+        if not cut:
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "Garment cut-out is unavailable because background removal failed.",
+            )
         CUTOUT_DIRECTORY.mkdir(parents=True, exist_ok=True)
-        if cut:
-            path.write_bytes(cut)
-        else:  # background removal unavailable: use the photo itself
-            return Image.open(io.BytesIO(data)).convert("RGBA"), digest
-    return Image.open(path).convert("RGBA"), digest
+        temporary = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
+        try:
+            temporary.write_bytes(cut)
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+    if not _is_transparent_cutout(path):
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "The clothing photo could not be separated from its background.",
+        )
+    with Image.open(path) as image:
+        return image.convert("RGBA"), digest
+
+
+def _is_transparent_cutout(path: Path) -> bool:
+    from PIL import Image
+
+    try:
+        with Image.open(path) as image:
+            alpha = image.convert("RGBA").getchannel("A")
+            minimum, maximum = alpha.getextrema()
+            return minimum < 255 and maximum > 0
+    except (OSError, ValueError):
+        return False
 
 
 @router.post("", response_model=StyledLookResponse)

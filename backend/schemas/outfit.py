@@ -12,6 +12,26 @@ from pydantic import (
 from schemas.clothing import ClothingItemResponse
 
 
+def normalize_occasion_alias(value: str | None) -> str | None:
+    cleaned = " ".join((value or "").split())
+    words = set(cleaned.lower().replace("-", " ").replace("/", " ").split())
+    if words.intersection({"funeral", "condolence", "janaza", "janazah", "memorial"}):
+        return "Funeral"
+    canonical = {
+        "casual": "Casual",
+        "university": "University",
+        "office": "Office",
+        "formal": "Formal",
+        "party": "Party",
+        "wedding": "Wedding",
+        "daily wear": "Daily Wear",
+        "festive": "Festive",
+        "travel": "Travel",
+        "other": "Other",
+    }
+    return canonical.get(cleaned.lower(), cleaned or None)
+
+
 OutfitOccasion = Literal[
     "Casual",
     "University",
@@ -19,6 +39,7 @@ OutfitOccasion = Literal[
     "Formal",
     "Party",
     "Wedding",
+    "Funeral",
     "Daily Wear",
     "Festive",
     "Travel",
@@ -50,6 +71,21 @@ class OutfitWriteRequest(BaseModel):
         if not cleaned:
             raise ValueError("Outfit name is required.")
         return cleaned
+
+    @field_validator("occasions", mode="before")
+    @classmethod
+    def normalize_occasion_aliases(
+        cls, value: object
+    ) -> object:
+        if isinstance(value, list):
+            return [normalize_occasion_alias(item) if isinstance(item, str) else item
+                    for item in value]
+        return value
+
+    @field_validator("occasion", mode="before")
+    @classmethod
+    def normalize_occasion(cls, value: object) -> object:
+        return normalize_occasion_alias(value) if isinstance(value, str) else value
 
     @field_validator("occasions")
     @classmethod
@@ -146,8 +182,7 @@ class GenerateOutfitsRequest(BaseModel):
     @field_validator("occasion")
     @classmethod
     def clean_occasion(cls, value: str | None) -> str | None:
-        cleaned = " ".join((value or "").split())
-        return cleaned or None
+        return normalize_occasion_alias(value)
 
 
 class GeneratedOutfitEntry(BaseModel):
@@ -197,8 +232,7 @@ class OutfitAIEditRequest(BaseModel):
     @field_validator("occasion")
     @classmethod
     def clean_edit_occasion(cls, value: str | None) -> str | None:
-        cleaned = " ".join((value or "").split())
-        return cleaned or None
+        return normalize_occasion_alias(value)
 
 
 class OutfitAIEditResponse(BaseModel):

@@ -34,12 +34,14 @@ import {
   transcribeSpeech,
 } from '@/lib/api';
 import { clearAuthToken, getAuthToken } from '@/lib/auth-storage';
+import { cleanStylistMessage, submitStylistMessage } from '@/lib/stylist-chat';
 
 const EXAMPLES = [
   'Kal mehndi pe jana hai, kuch peela aur simple',
   'Job interview tomorrow, I want to wear my black trousers',
   'Friends ke saath mall, jeans aur koi pink top',
   'Eid ke liye desi fancy outfit with dupatta',
+  'I need a respectful, understated outfit for a funeral',
 ];
 const SAVEABLE: OutfitOccasion[] = [
   'Casual',
@@ -48,6 +50,7 @@ const SAVEABLE: OutfitOccasion[] = [
   'Formal',
   'Party',
   'Wedding',
+  'Funeral',
   'Festive',
   'Travel',
 ];
@@ -105,13 +108,17 @@ export default function StylistScreen() {
   );
 
   async function ask(question: string): Promise<void> {
-    const cleaned = question.trim();
-    if (!token || cleaned.length < 2 || asking) return;
+    const cleaned = cleanStylistMessage(question);
+    if (!token || !cleaned || asking) return;
     setAsking(true);
     setError('');
     setNotice('');
     try {
-      const answer = await askStylist(token, cleaned);
+      const answer = await submitStylistMessage(
+        cleaned,
+        (message) => askStylist(token, message),
+      );
+      if (!answer) return;
       setTurns((current) => [...current, { question: cleaned, answer }]);
       setText('');
       setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150);
@@ -192,7 +199,11 @@ export default function StylistScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.flex}
       >
-        <ScrollView contentContainerStyle={styles.content} ref={scrollRef}>
+        <ScrollView
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          ref={scrollRef}
+        >
           {turns.length === 0 ? (
             <View style={styles.intro}>
               <Text style={styles.introTitle}>Where are you going?</Text>
@@ -295,9 +306,12 @@ export default function StylistScreen() {
               maxLength={500}
               multiline
               onChangeText={setText}
+              onSubmitEditing={(event) => void ask(event.nativeEvent.text)}
               placeholder="e.g. Walima on Sunday, something elegant, no red"
               placeholderTextColor={palette.muted}
+              returnKeyType="send"
               style={styles.input}
+              submitBehavior="submit"
               value={text}
             />
             <Pressable

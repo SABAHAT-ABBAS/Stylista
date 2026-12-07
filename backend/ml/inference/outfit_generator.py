@@ -24,12 +24,15 @@ from inference.aggregation import aggregate_outfit_features
 from inference.category_inference import CategoryInferenceError, resolve_category
 from inference.recommendation import (
     FeedbackProfile,
+    preference_adjustment,
     WardrobeItem,
     _as_v4_item,
     _hex_rgb,
     _normalize,
     _occasion_scores,
     category_key,
+    funeral_style_adjustment,
+    normalize_occasion,
     occasion_kind,
     role_and_label,
 )
@@ -99,7 +102,13 @@ def _is_valid_combo(combo: Sequence[WardrobeItem], *, require_complete: bool) ->
     labels = [item.label for item in combo]
     return bool(
         validate_outfit_structure(
-            names, resolved, item_labels=labels, require_complete=require_complete
+            names,
+            resolved,
+            item_labels=labels,
+            require_complete=require_complete,
+            item_styles=[item.style_name for item in combo],
+            item_formality=[item.formality for item in combo],
+            model_labels=[item.model_label for item in combo],
         )["is_valid"]
     )
 
@@ -295,20 +304,22 @@ def evaluate_outfit(
         model_class = 0
         model_probability = 0.0
 
-    feedback_bonus = 0.0
-    if feedback is not None:
-        key = frozenset(item.item_id for item in combo)
-        affinity = feedback.item_affinity()
-        if key in feedback.liked:
-            feedback_bonus += 0.15
-        feedback_bonus += float(
-            np.clip(sum(affinity.get(item.item_id, 0.0) for item in combo) * 0.04, -0.2, 0.2)
+    preference_score = 0.0
+    if feedback is not None and is_structurally_valid:
+        preference_score = preference_adjustment(
+            combo,
+            _template_name(combo),
+            style_label,
+            resolved,
+            feedback,
         )
 
     dress_code = 0.0
     kind = occasion_kind(occasion)
     if kind == "desi":
         dress_code = 0.15 if style_label == "desi" else -0.25 if style_label == "western" else 0.0
+    elif normalize_occasion(occasion) == "Funeral":
+        dress_code = funeral_style_adjustment(combo)
 
     if len(combo) >= 2 and is_structurally_valid:
         compatibility_score = float(np.clip(0.55 * model_probability + 0.45 * rule_score, 0.0, 1.0))
@@ -320,7 +331,7 @@ def evaluate_outfit(
         + 0.28 * model_probability
         + 0.24 * float(occasion_fit_score)
         + dress_code
-        + feedback_bonus
+        + preference_score
     )
 
     display_reasons = list(reasons[:3])
@@ -328,8 +339,10 @@ def evaluate_outfit(
         display_reasons.append("Compatibility model predicts these pieces work well together.")
     if occasion and occasion_fit_score > 0.25:
         display_reasons.append(f"Fits the {occasion} occasion.")
-    if feedback_bonus > 0.05:
-        display_reasons.append("Aligned with outfits you liked previously.")
+    if preference_score > 0.025:
+        display_reasons.append("Aligned with preferences learned from your feedback.")
+    elif preference_score < -0.025:
+        display_reasons.append("Your previous feedback lowers this match.")
 
     ordered_combo = _order_items_for_display(combo)
     ordered_ids = [item.item_id for item in ordered_combo]
@@ -577,8 +590,8 @@ def _expand_seed_core(
     tops.sort(key=lambda t: _fast_item_fit(t, seed, style_hint), reverse=True)
     bottoms.sort(key=lambda b: _fast_item_fit(b, seed, style_hint), reverse=True)
     pair_candidates: list[tuple[float, tuple[WardrobeItem, ...]]] = []
-    for top in tops[:4]:
-        for bottom in bottoms[:4]:
+    for top in tops:
+        for bottom in bottoms:
             combo = (*seed, top, bottom)
             if _is_valid_combo(combo, require_complete=True):
                 fit = (
@@ -586,9 +599,48 @@ def _expand_seed_core(
                     + _fast_item_fit(bottom, (*seed, top), style_hint)
                 ) / 2.0
                 pair_candidates.append((fit, combo))
-    pair_candidates.sort(key=lambda entry: entry[0], reverse=True)
-    for _, combo in pair_candidates[:core_limit]:
+    pair_usage: dict[int, int] = {}
+    pair_slots = {
+        item.item_id: resolve_slot(item)
+        for _, combo in pair_candidates
+        for item in combo
+        if item.item_id not in seed_ids
+    }
+    pair_category_counts = {
+        slot: len(wardrobe_by_slot.get(slot, []))
+        for slot in set(pair_slots.values())
+        if slot
+    }
+    while pair_candidates and len(completions) < core_limit:
+        def pair_priority(
+            candidate: tuple[float, tuple[WardrobeItem, ...]],
+        ) -> tuple[float, float, float, float]:
+            fit, combo = candidate
+            core_items = [
+                item for item in combo
+                if item.item_id not in seed_ids
+                and resolve_slot(item) in ("tops", "bottoms", "all-body")
+            ]
+            exposures = [
+                (pair_usage.get(item.item_id, 0) + 1)
+                / max(1, pair_category_counts.get(resolve_slot(item), 1))
+                for item in core_items
+            ]
+            unseen = sum(pair_usage.get(item.item_id, 0) == 0 for item in core_items)
+            return (
+                -float(unseen),
+                max(exposures, default=0.0),
+                sum(exposures),
+                -fit,
+            )
+
+        selected = min(pair_candidates, key=pair_priority)
+        pair_candidates.remove(selected)
+        _, combo = selected
         completions.append(combo)
+        for item in combo:
+            if item.item_id not in seed_ids:
+                pair_usage[item.item_id] = pair_usage.get(item.item_id, 0) + 1
 
     if not completions:
         missing.append("a top and bottom (or a dress / shalwar kameez)")
@@ -631,7 +683,7 @@ def _enrich_core_combo(
             if not options:
                 continue
         options.sort(key=lambda o: _fast_item_fit(o, core, style_hint), reverse=True)
-        slot_options[slot] = options[:3]
+        slot_options[slot] = options
 
     results: list[tuple[WardrobeItem, ...]] = []
     seen: set[frozenset[int]] = set()
@@ -666,11 +718,11 @@ def _enrich_core_combo(
         # 1) Alternate single-slot / two-slot pairings using different complementary categories
         available_slots = [s for s in optional_order if s in slot_options]
         for slot in available_slots:
-            for alt in slot_options[slot][:2]:
+            for alt in slot_options[slot]:
                 _add((*core, alt))
         for s1, s2 in combinations(available_slots[:4], 2):
-            for o1 in slot_options[s1][:2]:
-                for o2 in slot_options[s2][:2]:
+            for o1 in slot_options[s1]:
+                for o2 in slot_options[s2]:
                     _add((*core, o1, o2))
                     if len(results) >= 14:
                         return results
@@ -735,30 +787,33 @@ def generate_outfits_from_selection(
             "candidates_checked": 0,
         }
 
-    # If the user's selected items ALREADY form a complete, fixed outfit
-    # (e.g. shirt + muffler + pants + cap + bag + shoes, or shirt + pants),
-    # return EXACTLY ONE outfit containing all selected items with no extra
-    # items added and no duplicate/alternative combinations.
+    # Preserve a complete selection once it already includes a finishing piece.
+    # A bare top-and-bottom pair can still benefit from styling items in the closet.
     if is_complete_fixed_selection(selected_items):
-        fixed_combo = tuple(selected_items)
-        fixed_ids = frozenset(item.item_id for item in fixed_combo)
-        occasion_fit = _occasion_scores([fixed_combo], occasion, text_embedder)
-        entry = evaluate_outfit(
-            fixed_combo,
-            predict_fn,
-            selected_ids=fixed_ids,
-            occasion=occasion,
-            occasion_fit_score=float(occasion_fit[0]),
-            feedback=feedback,
+        selected_slots = {resolve_slot(item) for item in selected_items}
+        has_styling_piece = bool(
+            selected_slots & {"shoes", "bags", "scarves", "outerwear", "accessories", "hats"}
         )
-        entry["outfit_number"] = 1
-        return {
-            "outfits": [entry],
-            "selected_item_ids": selected_ids_ordered,
-            "message": "Your selected items already form a complete outfit.",
-            "missing_categories": [],
-            "candidates_checked": 1,
-        }
+        if has_styling_piece:
+            fixed_combo = tuple(selected_items)
+            fixed_ids = frozenset(item.item_id for item in fixed_combo)
+            occasion_fit = _occasion_scores([fixed_combo], occasion, text_embedder)
+            entry = evaluate_outfit(
+                fixed_combo,
+                predict_fn,
+                selected_ids=fixed_ids,
+                occasion=occasion,
+                occasion_fit_score=float(occasion_fit[0]),
+                feedback=feedback,
+            )
+            entry["outfit_number"] = 1
+            return {
+                "outfits": [entry],
+                "selected_item_ids": selected_ids_ordered,
+                "message": "Your selected items already form a complete outfit.",
+                "missing_categories": [],
+                "candidates_checked": 1,
+            }
 
     wardrobe_by_slot: dict[str, list[WardrobeItem]] = {}
     for item in wardrobe_items:
@@ -786,11 +841,15 @@ def generate_outfits_from_selection(
 
     for seed in seeds:
         seed_key = frozenset(item.item_id for item in seed)
-        # When an alternative seed is ALREADY a complete multi-piece outfit
-        # (e.g. 2 shirts + 1 pants + 1 shoes -> [shirt1, pants, shoes] and
-        # [shirt2, pants, shoes]), keep that exact complete combination
-        # without adding unnecessary extra wardrobe items.
-        if len(seed) >= 2 and _is_valid_combo(seed, require_complete=True):
+        seed_slots = {resolve_slot(item) for item in seed}
+        has_styling_piece = bool(
+            seed_slots & {"shoes", "bags", "scarves", "outerwear", "accessories", "hats"}
+        )
+        if (
+            len(seed) >= 2
+            and has_styling_piece
+            and _is_valid_combo(seed, require_complete=True)
+        ):
             if seed_key not in seen_combos:
                 seen_combos.add(seed_key)
                 candidate_records.append((seed_key, seed_key, seed))
@@ -800,7 +859,7 @@ def generate_outfits_from_selection(
             seed, wardrobe_by_slot, core_limit=core_limit
         )
         missing_categories.extend(seed_missing)
-        need_variations = single_seed_mode and len(core_combos) <= 3
+        need_variations = not has_styling_piece
         for core in core_combos:
             core_key = frozenset(item.item_id for item in core)
             enriched_list = _enrich_core_combo(
@@ -819,10 +878,9 @@ def generate_outfits_from_selection(
         if len(candidate_records) >= MAX_EVALUATIONS:
             break
 
-    # Remove explicitly disliked outfits unless that eliminates everything
     non_disliked = [
-        rec for rec in candidate_records
-        if frozenset(item.item_id for item in rec[2]) not in feedback.disliked
+        record for record in candidate_records
+        if frozenset(item.item_id for item in record[2]) not in feedback.disliked
     ]
     if non_disliked:
         candidate_records = non_disliked
@@ -893,10 +951,46 @@ def generate_outfits_from_selection(
         used_complements: dict[int, int] = {}
         seed_only_ids = frozenset(item.item_id for item in seeds[0])
 
-        for _, core_key, entry in scored_records:
+        while len(picked) < limit:
+            eligible = [
+                (core_key, entry)
+                for _, core_key, entry in scored_records
+                if core_key not in used_cores
+                and frozenset(entry["item_ids"]) not in picked_keys
+            ]
+            if not eligible:
+                break
+
+            def exposure_priority(
+                record: tuple[frozenset[int], dict],
+            ) -> tuple[float, float, float, float]:
+                _, entry = record
+                core_items = [
+                    (item_id, category)
+                    for item_id, category in zip(
+                        entry["item_ids"], entry["categories"]
+                    )
+                    if item_id not in seed_only_ids
+                    and category in ("tops", "bottoms", "all-body")
+                ]
+                exposures = [
+                    (used_complements.get(item_id, 0) + 1)
+                    / max(1, len(wardrobe_by_slot.get(category, [])))
+                    for item_id, category in core_items
+                ]
+                unseen = sum(
+                    used_complements.get(item_id, 0) == 0
+                    for item_id, _ in core_items
+                )
+                return (
+                    -float(unseen),
+                    max(exposures, default=0.0),
+                    sum(exposures),
+                    -float(entry["rank_score"]),
+                )
+
+            core_key, entry = min(eligible, key=exposure_priority)
             key = frozenset(entry["item_ids"])
-            if core_key in used_cores or key in picked_keys:
-                continue
             picked.append(entry)
             picked_keys.add(key)
             used_cores.add(core_key)

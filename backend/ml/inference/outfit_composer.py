@@ -21,12 +21,14 @@ SHOE_PAIR_WIDTH = 230
 BACKGROUND = (236, 236, 236)
 
 SLOTS = {
-    "tops": "top", "saree blouse": "top", "kurti": "longTop", "kameez": "longTop",
+    "tops": "top", "saree blouse": "top", "blouse": "top", "kurti": "longTop", "kameez": "longTop",
     "kurta (men)": "longTop", "dresses": "body", "gown": "body", "saree": "body",
-    "sherwani": "body", "suit": "body", "shalwar kameez": "body", "bottoms": "bottom",
+    "sherwani": "body", "suit": "body", "shalwar kameez": "body", "traditional wear": "body",
+    "bottoms": "bottom",
     "shalwar": "bottom", "palazzo": "bottom", "petticoat": "bottom", "lehenga": "bottom",
     "outerwear": "layer", "waistcoat": "layer", "shoes": "shoes", "khussa": "shoes",
-    "dupatta": "dupatta", "hijab": "hijab", "bags": "bag", "accessories": "accessory",
+    "dupatta": "dupatta", "hijab": "hijab", "scarf": "hijab", "scarves": "hijab",
+    "bags": "bag", "bag": "bag", "accessories": "accessory", "accessory": "accessory",
 }
 
 
@@ -36,7 +38,9 @@ def slot_for(category_name: str, item_name: str = "") -> str:
         return SLOTS[key]
     text = f"{key} {item_name}".lower()
     for words, slot in (
-        (("shoe", "sneaker", "heel"), "shoes"), (("jean", "trouser", "skirt"), "bottom"),
+        (("shoe", "sneaker", "heel"), "shoes"), (("bag", "purse", "handbag", "clutch"), "bag"),
+        (("accessor", "jewel", "watch"), "accessory"),
+        (("jean", "trouser", "skirt"), "bottom"),
         (("jacket", "coat", "cardigan"), "layer"), (("dress", "gown"), "body"),
         (("hijab",), "hijab"), (("bag",), "bag"),
     ):

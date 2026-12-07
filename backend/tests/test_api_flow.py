@@ -8,11 +8,13 @@ GPU, model download or SQL Server. Run from the backend folder:
     python -m unittest discover -s tests -v
 """
 import io
+import hashlib
 import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -23,7 +25,7 @@ sys.path.insert(0, str(BACKEND / "ml"))
 os.environ.setdefault("SECRET_KEY", "test-secret-key-for-unit-tests")
 
 from fastapi.testclient import TestClient  # noqa: E402
-from PIL import Image  # noqa: E402
+from PIL import Image, ImageDraw  # noqa: E402
 from sqlalchemy import create_engine, event  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
@@ -34,17 +36,31 @@ import models.feedback  # noqa: E402,F401
 import models.outfit  # noqa: E402,F401
 import models.user  # noqa: E402,F401
 from models.clothing import ClothingCategory  # noqa: E402
+from models.feedback import (  # noqa: E402
+    ItemPreferenceFeedback,
+    OccasionFeedback,
+    OutfitFeedback,
+)
+from models.user import User  # noqa: E402
+from inference.recommendation import WardrobeItem  # noqa: E402
+from inference.inspiration_features import InspirationFeatures  # noqa: E402
 
 CATEGORIES = [
     "Tops", "Bottoms", "Dresses", "Outerwear", "Shoes", "Bags", "Accessories",
-    "Kurti", "Kameez", "Shalwar", "Dupatta", "Shalwar Kameez",
-]  # model-only categories (Lehenga, Saree, ...) are created on demand
+    "Kurti", "Kameez", "Shalwar", "Dupatta", "Shalwar Kameez", "Lehenga",
+]  # model-only categories such as Saree are created on demand
 
 
 def _png(color) -> bytes:
     buffer = io.BytesIO()
     Image.new("RGB", (32, 32), color).save(buffer, format="PNG")
     return buffer.getvalue()
+
+
+def _transparent_garment():
+    image = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+    ImageDraw.Draw(image).rectangle((8, 4, 23, 27), fill=(30, 60, 200, 255))
+    return image
 
 
 def _fake_embeddings(paths):
@@ -98,6 +114,7 @@ class ApiFlowTests(unittest.TestCase):
 
         database.Base.metadata.create_all(engine)
         Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+        cls.TestSession = Session
         with Session() as db:
             db.add_all(ClothingCategory(CategoryName=name) for name in CATEGORIES)
             db.commit()
@@ -122,6 +139,7 @@ class ApiFlowTests(unittest.TestCase):
         (upload_dir / "cutouts").mkdir()
         cls.patches = [
             patch.object(clothing_router, "UPLOAD_DIRECTORY", upload_dir),
+            patch.object(clothing_router, "CUTOUT_DIRECTORY", upload_dir / "cutouts"),
             patch.object(outfits_router, "UPLOAD_DIRECTORY", upload_dir),
             patch.object(rec_router, "UPLOAD_DIRECTORY", upload_dir),
             patch.object(rec_router, "CUTOUT_DIRECTORY", upload_dir / "cutouts"),
@@ -219,6 +237,36 @@ class ApiFlowTests(unittest.TestCase):
         self.assertEqual(204, self.client.delete(f"/clothing/{item_id}", headers=self.alice).status_code)
         self.assertEqual(404, self.client.get(f"/clothing/{item_id}", headers=self.alice).status_code)
 
+    def test_cutout_endpoint_replaces_opaque_cached_image(self):
+        import routers.clothing as clothing_router
+
+        item_id = self._add(self.alice, "Tops", (200, 30, 30), "Cached Shirt")
+        item = self.client.get(f"/clothing/{item_id}", headers=self.alice).json()
+        source_path = Path(self.tmp.name) / item["ImagePath"].rsplit("/", maxsplit=1)[-1]
+        source_bytes = source_path.read_bytes()
+        source_hash = hashlib.sha256(source_bytes).hexdigest()
+        cached_path = Path(self.tmp.name) / "cutouts" / f"{item_id}-{source_hash}.png"
+        cached_path.write_bytes(_png((200, 30, 30)))
+
+        isolated = _transparent_garment()
+        isolated_bytes = io.BytesIO()
+        isolated.save(isolated_bytes, format="PNG")
+        remove = unittest.mock.Mock(return_value=isolated_bytes.getvalue())
+        with (
+            patch.dict(sys.modules, {"rembg": SimpleNamespace(remove=remove)}),
+            patch.object(clothing_router, "_background_removal_session", return_value=object()),
+        ):
+            response = self.client.get(
+                f"/clothing/{item_id}/cutout", headers=self.alice
+            )
+
+        self.assertEqual(200, response.status_code, response.text)
+        remove.assert_called_once()
+        with Image.open(io.BytesIO(response.content)) as result:
+            alpha = result.convert("RGBA").getchannel("A")
+            self.assertLess(alpha.getextrema()[0], 255)
+            self.assertGreater(alpha.getextrema()[1], 0)
+
     def test_other_users_items_cannot_be_used(self):
         mine = self._add(self.alice, "Tops", (10, 10, 200))
         theirs = self._add(self.bob, "Bottoms", (10, 10, 210))
@@ -272,6 +320,14 @@ class ApiFlowTests(unittest.TestCase):
         for entry in body["recommendations"]:
             self.assertTrue(set(entry["item_ids"]) <= {top, jeans, trousers})
             self.assertNotIn(jeans, entry["item_ids"])
+        custom_text = self.client.post(
+            "/assistant/style",
+            headers=headers,
+            json={"text": "I have a work interview and want a modest navy outfit."},
+        )
+        self.assertEqual(200, custom_text.status_code, custom_text.text)
+        self.assertIn("Work", custom_text.json()["understood"])
+        self.assertGreater(len(custom_text.json()["recommendations"]), 0)
         self.assertEqual(
             401, self.client.post("/assistant/style", json={"text": "party"}).status_code
         )
@@ -311,17 +367,43 @@ class ApiFlowTests(unittest.TestCase):
             json={"item_ids": first, "liked": False},
         )
         self.assertEqual(200, response.status_code, response.text)
+        persisted = self.client.get("/recommendations/feedback", headers=headers)
+        self.assertEqual(200, persisted.status_code, persisted.text)
+        self.assertIn(
+            {"item_ids": sorted(first), "action": "dislike", "occasion": None},
+            persisted.json()["feedback"],
+        )
         again = self.client.post(
             "/recommendations", headers=headers, json={"max_results": 20}
         ).json()
-        self.assertNotIn(first, [r["item_ids"] for r in again["recommendations"]])
+        self.assertNotIn(
+            set(first),
+            [set(entry["item_ids"]) for entry in again["recommendations"]],
+        )
+        self.assertNotEqual(
+            set(first),
+            set(again["recommendations"][0]["item_ids"]),
+            "The exact disliked outfit should no longer lead neutral valid alternatives.",
+        )
+        self.assertEqual(
+            len(again["recommendations"]),
+            len({frozenset(entry["item_ids"]) for entry in again["recommendations"]}),
+        )
+        with self.TestSession() as db:
+            feedback_row = db.query(OutfitFeedback).filter(
+                OutfitFeedback.ItemKey == ",".join(map(str, sorted(first))),
+            ).one()
+            self.assertFalse(feedback_row.Liked)
 
         # Bob's feedback endpoint can't see/clear Cara's dislikes.
         self.assertEqual(204, self.client.delete("/recommendations/feedback", headers=self.bob).status_code)
         still = self.client.post(
             "/recommendations", headers=headers, json={"max_results": 20}
         ).json()
-        self.assertNotIn(first, [r["item_ids"] for r in still["recommendations"]])
+        self.assertNotIn(
+            set(first),
+            [set(entry["item_ids"]) for entry in still["recommendations"]],
+        )
 
         festive = self.client.post(
             "/recommendations", headers=headers,
@@ -350,15 +432,25 @@ class ApiFlowTests(unittest.TestCase):
             target = custom.json()["recommendations"][0]
             response = self.client.post(
                 "/recommendations/feedback", headers=headers,
-                json={"item_ids": target["item_ids"], "action": "not_for_occasion",
-                      "occasion": "Mehndi night", "template": target["template"],
+                json={"item_ids": list(reversed(target["item_ids"])),
+                      "action": "not_for_occasion",
+                      "occasion": "  mehndi   night ", "template": target["template"],
                       "style": target["style"]},
             )
             self.assertEqual(200, response.status_code, response.text)
             again = self.client.post(
-                "/recommendations", headers=headers, json={"occasion": "Mehndi night"}
+                "/recommendations", headers=headers, json={"occasion": "MEHNDI NIGHT"}
             ).json()
             self.assertNotIn(target["item_ids"], [r["item_ids"] for r in again["recommendations"]])
+            persisted = self.client.get("/recommendations/feedback", headers=headers)
+            self.assertIn(
+                {
+                    "item_ids": sorted(target["item_ids"]),
+                    "action": "not_for_occasion",
+                    "occasion": "mehndi night",
+                },
+                persisted.json()["feedback"],
+            )
         missing = self.client.post(
             "/recommendations/feedback", headers=headers,
             json={"item_ids": first, "action": "not_for_occasion"},
@@ -369,6 +461,724 @@ class ApiFlowTests(unittest.TestCase):
             "/recommendations", headers=headers, json={"piece_counts": [5]}
         )
         self.assertEqual(422, bad.status_code)
+
+    def test_inspiration_api_matches_separated_photo_regions(self):
+        headers = self._register("Inspiration Regions", "inspiration-regions@example.com")
+        top_light = self._add(headers, "Tops", (245, 245, 240), name="Ivory top")
+        bottom_blue = self._add(headers, "Bottoms", (25, 55, 150), name="Blue jeans")
+        top_red = self._add(headers, "Tops", (200, 30, 40), name="Red top")
+        bottom_green = self._add(headers, "Bottoms", (30, 180, 40), name="Green trousers")
+
+        def vector(index):
+            output = np.zeros(512, dtype=np.float32)
+            output[index] = 1.0
+            return output
+
+        wardrobe = [
+            WardrobeItem(top_light, "Tops", "Ivory top", vector(1), "#F5F5F0"),
+            WardrobeItem(bottom_blue, "Bottoms", "Blue jeans", vector(2), "#193796"),
+            WardrobeItem(top_red, "Tops", "Red top", vector(3), "#C81E28"),
+            WardrobeItem(bottom_green, "Bottoms", "Green trousers", vector(4), "#1EB428"),
+        ]
+        features = InspirationFeatures(
+            embeddings={
+                "whole": vector(0),
+                "upper": vector(1),
+                "lower": vector(2),
+            },
+            palettes={
+                "whole": ("#F5F5F0", "#193796"),
+                "upper": ("#F5F5F0",),
+                "lower": ("#193796",),
+            },
+            silhouette="separates",
+            palette_weights={
+                "whole": (0.5, 0.5),
+                "upper": (1.0,),
+                "lower": (1.0,),
+            },
+        )
+        with (
+            patch("routers.recommendations._wardrobe_items", return_value=(wardrobe, [])),
+            patch(
+                "routers.recommendations._inspiration_wardrobe_embeddings",
+                side_effect=lambda rows, items: items,
+            ) as embed_wardrobe,
+            patch("inference.inspiration_features.extract_inspiration_features", return_value=features),
+        ):
+            response = self.client.post(
+                "/recommendations/inspiration",
+                headers=headers,
+                files={"image": ("separates.png", _png((30, 180, 40)), "image/png")},
+            )
+
+        self.assertEqual(200, response.status_code, response.text)
+        embed_wardrobe.assert_called_once()
+        body = response.json()
+        self.assertEqual({top_light, bottom_blue}, set(body["suggested_outfit_item_ids"]))
+        self.assertTrue(
+            set(body["suggested_outfit_item_ids"])
+            <= {top_light, bottom_blue, top_red, bottom_green}
+        )
+
+    def test_inspiration_api_includes_matching_full_body_finishing_piece(self):
+        headers = self._register(
+            "Inspiration Finishing", "inspiration-finishing@example.com"
+        )
+        body_id = self._add(
+            headers, "Shalwar Kameez", (136, 143, 133), "Sage shalwar kameez"
+        )
+        rose_id = self._add(headers, "Dupatta", (190, 115, 125), "Rose dupatta")
+        gray_id = self._add(headers, "Dupatta", (136, 143, 133), "Sage dupatta")
+
+        def vector(index):
+            output = np.zeros(512, dtype=np.float32)
+            output[index] = 1.0
+            return output
+
+        wardrobe = [
+            WardrobeItem(
+                body_id, "Shalwar Kameez", "Sage shalwar kameez",
+                vector(0), "#888F85", formality=2,
+            ),
+            WardrobeItem(
+                rose_id, "Dupatta", "Rose dupatta", vector(0), "#BE737D",
+                formality=2,
+            ),
+            WardrobeItem(
+                gray_id, "Dupatta", "Sage dupatta", vector(0), "#888F85",
+                formality=2,
+            ),
+        ]
+        features = InspirationFeatures(
+            embeddings={"whole": vector(0), "finishing": vector(0)},
+            palettes={
+                "whole": ("#888F85",),
+                "finishing": ("#BE737D",),
+            },
+            silhouette="full_body",
+            palette_weights={"whole": (1.0,), "finishing": (1.0,)},
+        )
+        with (
+            patch("routers.recommendations._wardrobe_items", return_value=(wardrobe, [])),
+            patch(
+                "routers.recommendations._inspiration_wardrobe_embeddings",
+                side_effect=lambda rows, items: items,
+            ),
+            patch(
+                "inference.inspiration_features.extract_inspiration_features",
+                return_value=features,
+            ),
+        ):
+            response = self.client.post(
+                "/recommendations/inspiration",
+                headers=headers,
+                files={"image": ("full-look.png", _png((136, 143, 133)), "image/png")},
+            )
+
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(
+            {body_id, rose_id},
+            set(response.json()["suggested_outfit_item_ids"]),
+        )
+
+    def test_legacy_not_for_feedback_matches_canonical_items_and_occasion(self):
+        headers = self._register("Legacy Occasion", "legacy-occasion@example.com")
+        self._add(headers, "Tops", (245, 245, 240), name="White shirt")
+        self._add(headers, "Bottoms", (25, 25, 25), name="Black trousers")
+        first = self.client.post(
+            "/recommendations", headers=headers,
+            json={"occasion": "Casual", "piece_counts": [2]},
+        ).json()["recommendations"]
+        self.assertTrue(first)
+        target = first[0]
+        with self.TestSession() as db:
+            user = db.query(User).filter(
+                User.Email == "legacy-occasion@example.com"
+            ).one()
+            db.add(OccasionFeedback(
+                UserId=user.UserId,
+                Occasion=" casual ",
+                ItemKey=",".join(str(item_id) for item_id in reversed(target["item_ids"])),
+                Suitable=False,
+            ))
+            db.commit()
+
+        fresh = self.client.post(
+            "/recommendations", headers=headers,
+            json={"occasion": "CASUAL", "piece_counts": [2]},
+        )
+        self.assertEqual(200, fresh.status_code, fresh.text)
+        self.assertNotIn(
+            set(target["item_ids"]),
+            [set(entry["item_ids"]) for entry in fresh.json()["recommendations"]],
+        )
+
+    def test_casual_recommendations_return_distinct_core_outfits(self):
+        headers = self._register("Casual Variety", "casual-variety@example.com")
+        top_colors = (
+            (210, 35, 45), (35, 90, 180), (35, 135, 75),
+            (180, 90, 35), (120, 45, 160), (30, 150, 150),
+        )
+        bottom_colors = (
+            (25, 25, 25), (235, 235, 230), (185, 125, 45),
+            (75, 110, 125), (150, 75, 95),
+        )
+        tops = [
+            self._add(headers, "Tops", color, f"Top {index}", f"Color {index}", "casual")
+            for index, color in enumerate(top_colors)
+        ]
+        bottoms = [
+            self._add(headers, "Bottoms", color, f"Bottom {index}", f"Color {index}", "casual")
+            for index, color in enumerate(bottom_colors)
+        ]
+
+        response = self.client.post(
+            "/recommendations",
+            headers=headers,
+            json={"occasion": "Casual", "max_results": 6, "piece_counts": [2]},
+        )
+        self.assertEqual(200, response.status_code, response.text)
+        outfits = response.json()["recommendations"]
+        keys = [frozenset(entry["item_ids"]) for entry in outfits]
+        self.assertGreaterEqual(len(outfits), 3)
+        self.assertEqual(len(keys), len(set(keys)))
+        core_signatures = {
+            frozenset(
+                item_id for item_id, category in zip(
+                    entry["item_ids"], entry["categories"]
+                )
+                if category in ("tops", "bottoms", "all-body")
+            )
+            for entry in outfits
+        }
+        self.assertEqual(len(outfits), len(core_signatures))
+        self.assertTrue(all(entry["style"] == "western" for entry in outfits))
+        self.assertTrue(all(entry["piece_count"] == 2 for entry in outfits))
+        used_ids = {item_id for entry in outfits for item_id in entry["item_ids"]}
+        self.assertEqual(set(tops), used_ids & set(tops))
+        self.assertEqual(set(bottoms), used_ids & set(bottoms))
+
+        refreshed = self.client.post(
+            "/recommendations",
+            headers=headers,
+            json={
+                "occasion": "Casual",
+                "max_results": 6,
+                "piece_counts": [2],
+                "recently_shown": [
+                    {"item_ids": entry["item_ids"], "style": entry["style"]}
+                    for entry in outfits
+                ],
+            },
+        )
+        self.assertEqual(200, refreshed.status_code, refreshed.text)
+        next_outfits = refreshed.json()["recommendations"]
+        next_core_signatures = {
+            frozenset(
+                item_id for item_id, category in zip(
+                    entry["item_ids"], entry["categories"]
+                )
+                if category in ("tops", "bottoms", "all-body")
+            )
+            for entry in next_outfits
+        }
+        self.assertTrue(next_outfits)
+        self.assertTrue(core_signatures.isdisjoint(next_core_signatures))
+
+    def test_removed_suggestion_item_is_saved_and_penalized_per_user_and_occasion(self):
+        headers = self._register(
+            "Item Preference", "item-preference@example.com"
+        )
+        tops = [
+            self._add(
+                headers, "Tops", (75 + index * 30, 95, 125),
+                f"Casual top {index}", style="casual",
+            )
+            for index in range(2)
+        ]
+        bottoms = [
+            self._add(
+                headers, "Bottoms", (25 + index * 30, 30, 40),
+                f"Casual trousers {index}", style="casual",
+            )
+            for index in range(2)
+        ]
+        payload = {
+            "occasion": "Casual",
+            "piece_counts": [2],
+            "max_results": 20,
+            "variation_seed": 71,
+        }
+        before_response = self.client.post(
+            "/recommendations", headers=headers, json=payload
+        )
+        self.assertEqual(200, before_response.status_code, before_response.text)
+        before = before_response.json()["recommendations"]
+        target = next(entry for entry in before if tops[0] in entry["item_ids"])
+        removed_id = tops[0]
+        other_occasion_payload = {**payload, "occasion": "Wedding"}
+        other_occasion_before = self.client.post(
+            "/recommendations", headers=headers, json=other_occasion_payload
+        ).json()["recommendations"]
+
+        saved = self.client.post(
+            "/recommendations/feedback",
+            headers=headers,
+            json={
+                "item_ids": target["item_ids"],
+                "action": "remove_item",
+                "item_id": removed_id,
+                "occasion": "Casual",
+            },
+        )
+        self.assertEqual(200, saved.status_code, saved.text)
+        self.assertEqual("remove_item", saved.json()["action"])
+
+        after_response = self.client.post(
+            "/recommendations", headers=headers, json=payload
+        )
+        self.assertEqual(200, after_response.status_code, after_response.text)
+        after = after_response.json()["recommendations"]
+        target_after = next(
+            entry for entry in after
+            if set(entry["item_ids"]) == set(target["item_ids"])
+        )
+        self.assertLess(target_after["rank_score"], target["rank_score"])
+        other_occasion_after = self.client.post(
+            "/recommendations", headers=headers, json=other_occasion_payload
+        ).json()["recommendations"]
+        other_before_score = next(
+            entry["rank_score"] for entry in other_occasion_before
+            if set(entry["item_ids"]) == set(target["item_ids"])
+        )
+        other_after_score = next(
+            entry["rank_score"] for entry in other_occasion_after
+            if set(entry["item_ids"]) == set(target["item_ids"])
+        )
+        self.assertEqual(other_before_score, other_after_score)
+
+        with self.TestSession() as db:
+            preference = db.query(ItemPreferenceFeedback).filter(
+                ItemPreferenceFeedback.ItemId == removed_id,
+            ).one()
+            self.assertEqual("Casual", preference.Occasion)
+            self.assertTrue(preference.Disliked)
+
+        invalid = self.client.post(
+            "/recommendations/feedback",
+            headers=headers,
+            json={
+                "item_ids": target["item_ids"],
+                "action": "remove_item",
+                "item_id": bottoms[1] if bottoms[1] not in target["item_ids"] else 999999,
+                "occasion": "Casual",
+            },
+        )
+        self.assertEqual(422, invalid.status_code)
+
+    def test_recommendations_accept_variation_seed_and_complete_available_looks(self):
+        headers = self._register(
+            "Seeded Suggestions", "seeded-suggestions@example.com"
+        )
+        tops = [
+            self._add(headers, "Tops", (80, 90, 100), f"Basic casual top {index}", style="casual")
+            for index in range(3)
+        ]
+        bottoms = [
+            self._add(headers, "Bottoms", (80, 90, 100), f"Casual jeans {index}", style="casual")
+            for index in range(3)
+        ]
+        self._add(headers, "Shoes", (80, 90, 100), "Casual sneakers", style="casual")
+        self._add(headers, "Bags", (80, 90, 100), "Everyday bag", style="casual")
+        self._add(headers, "Accessories", (80, 90, 100), "Simple accessory", style="casual")
+
+        payload = {
+            "occasion": "Casual",
+            "max_results": 1,
+            "variation_seed": 109,
+        }
+        first = self.client.post(
+            "/recommendations", headers=headers, json=payload
+        )
+        repeated = self.client.post(
+            "/recommendations", headers=headers, json=payload
+        )
+        changed_seed = self.client.post(
+            "/recommendations",
+            headers=headers,
+            json={**payload, "variation_seed": 110},
+        )
+        self.assertEqual(200, first.status_code, first.text)
+        self.assertEqual(200, repeated.status_code, repeated.text)
+        self.assertEqual(200, changed_seed.status_code, changed_seed.text)
+        self.assertEqual(
+            first.json()["recommendations"],
+            repeated.json()["recommendations"],
+            "A variation seed should make a request reproducible.",
+        )
+        self.assertNotEqual(
+            first.json()["recommendations"][0]["item_ids"],
+            changed_seed.json()["recommendations"][0]["item_ids"],
+            "A new seed should explore a different tied combination.",
+        )
+        recommendation = first.json()["recommendations"][0]
+        self.assertTrue(set(tops) & set(recommendation["item_ids"]))
+        self.assertTrue(set(bottoms) & set(recommendation["item_ids"]))
+        self.assertIn("shoes", recommendation["categories"])
+        self.assertTrue(
+            {"bags", "accessories", "scarves"} & set(recommendation["categories"])
+        )
+
+    def test_recommendation_refresh_explores_an_unseen_style(self):
+        headers = self._register("Style Rotation", "style-rotation@example.com")
+        for index in range(3):
+            self._add(
+                headers, "Tops", (200, 30 + index, 40),
+                f"Formal top {index}", f"Color {index}", "festive",
+            )
+            self._add(
+                headers, "Bottoms", (25 + index, 30, 45),
+                f"Formal bottom {index}", f"Color {index}", "festive",
+            )
+            self._add(
+                headers, "Kurti", (190, 45 + index, 100),
+                f"Formal kurti {index}", f"Kurti color {index}", "festive",
+            )
+            self._add(
+                headers, "Shalwar", (240, 235 - index, 220),
+                f"Formal shalwar {index}", f"Shalwar color {index}", "festive",
+            )
+        self._add(
+            headers, "Outerwear", (45, 50, 80),
+            "Formal jacket", "Navy", "festive",
+        )
+
+        first_response = self.client.post(
+            "/recommendations",
+            headers=headers,
+            json={"occasion": "Wedding", "max_results": 1, "piece_counts": [2, 3]},
+        )
+        self.assertEqual(200, first_response.status_code, first_response.text)
+        first = first_response.json()["recommendations"]
+        self.assertTrue(first)
+
+        second_response = self.client.post(
+            "/recommendations",
+            headers=headers,
+            json={
+                "occasion": "Wedding",
+                "max_results": 1,
+                "piece_counts": [2, 3],
+                "recently_shown": [
+                    {"item_ids": entry["item_ids"], "style": entry["style"]}
+                    for entry in first
+                ],
+            },
+        )
+        self.assertEqual(200, second_response.status_code, second_response.text)
+        second = second_response.json()["recommendations"]
+        self.assertTrue(second)
+        self.assertNotEqual(
+            first[0]["style"],
+            second[0]["style"],
+            "Refresh should prefer another occasion-appropriate style when available.",
+        )
+        self.assertNotEqual(set(first[0]["item_ids"]), set(second[0]["item_ids"]))
+
+    def test_suggestions_distinguish_casual_from_wedding_and_formal(self):
+        headers = self._register("Occasion Match", "occasion-match@example.com")
+        casual_tops = [
+            self._add(headers, "Tops", (200, 30 + index, 40), f"Casual top {index}",
+                      f"Color {index}", "casual")
+            for index in range(3)
+        ]
+        casual_bottoms = [
+            self._add(headers, "Bottoms", (25 + index, 30, 45), f"Casual bottom {index}",
+                      f"Color {index}", "casual")
+            for index in range(3)
+        ]
+        kurti = self._add(
+            headers, "Kurti", (190, 45, 100), "Festive Kurti", "Rose", "festive"
+        )
+        shalwar = self._add(
+            headers, "Shalwar", (240, 235, 220), "Festive Shalwar", "Cream", "festive"
+        )
+        dupatta = self._add(
+            headers, "Dupatta", (205, 165, 65), "Festive Dupatta", "Gold", "festive"
+        )
+
+        def recommend(occasion):
+            response = self.client.post(
+                "/recommendations", headers=headers,
+                json={"occasion": occasion, "max_results": 6, "piece_counts": [2, 3]},
+            )
+            self.assertEqual(200, response.status_code, response.text)
+            return response.json()["recommendations"]
+
+        casual = recommend("Casual")
+        wedding = recommend("Wedding")
+        formal = recommend("Formal")
+
+        self.assertTrue(casual)
+        self.assertTrue(wedding)
+        self.assertTrue(formal)
+        self.assertTrue(any(
+            set(entry["item_ids"]) & set(casual_tops)
+            and set(entry["item_ids"]) & set(casual_bottoms)
+            for entry in casual
+        ))
+        self.assertTrue(all(
+            not ({*casual_tops, *casual_bottoms} & set(entry["item_ids"]))
+            for entry in wedding
+        ))
+        self.assertTrue(any(
+            {kurti, shalwar} <= set(entry["item_ids"]) for entry in wedding
+        ))
+        self.assertTrue(any(dupatta in entry["item_ids"] for entry in wedding))
+        self.assertNotEqual(
+            {frozenset(entry["item_ids"]) for entry in casual},
+            {frozenset(entry["item_ids"]) for entry in wedding},
+        )
+        self.assertTrue(all(
+            not ({*casual_tops, *casual_bottoms} & set(entry["item_ids"]))
+            for entry in formal
+        ))
+
+    def test_wedding_suggestions_surface_each_dress_and_lehenga(self):
+        headers = self._register("Wedding Coverage", "wedding-coverage@example.com")
+        dresses = [
+            self._add(
+                headers, "Dresses", (145 + index * 12, 35, 65),
+                f"Festive dress {index}", f"Color {index}", "festive",
+            )
+            for index in range(5)
+        ]
+        lehengas = [
+            self._add(
+                headers, "Lehenga", (125 + index * 10, 70, 85),
+                f"Festive lehenga {index}", f"Color {index}", "festive",
+            )
+            for index in range(4)
+        ]
+        self._add(
+            headers, "Tops", (240, 235, 220), "Formal blouse", "Cream", "formal"
+        )
+        self._add(
+            headers, "Dupatta", (40, 40, 45), "Black dupatta", "Black", "formal"
+        )
+        self._add(
+            headers, "Shoes", (25, 25, 25), "Formal black shoes", "Black", "formal"
+        )
+        self._add(
+            headers, "Bags", (65, 55, 50), "Formal clutch", "Brown", "formal"
+        )
+
+        response = self.client.post(
+            "/recommendations",
+            headers=headers,
+            json={"occasion": "Wedding", "max_results": 20},
+        )
+        self.assertEqual(200, response.status_code, response.text)
+        recommendations = response.json()["recommendations"]
+        shown_ids = {
+            item_id for entry in recommendations for item_id in entry["item_ids"]
+        }
+
+        self.assertTrue(set(dresses) <= shown_ids)
+        self.assertTrue(set(lehengas) <= shown_ids)
+        self.assertTrue(all("shoes" in entry["categories"] for entry in recommendations))
+        self.assertTrue(any("scarves" in entry["categories"] for entry in recommendations))
+        self.assertTrue(any("bags" in entry["categories"] for entry in recommendations))
+
+    def test_funeral_aliases_and_feedback_stay_occasion_scoped(self):
+        headers = self._register("Funeral Occasion", "funeral-occasion@example.com")
+        formal_tops = [
+            self._add(
+                headers, "Tops", color, name, color_name, "formal",
+            )
+            for color, name, color_name in (
+                ((245, 243, 235), "White formal blouse", "White"),
+                ((20, 20, 20), "Black formal blouse", "Black"),
+            )
+        ]
+        formal_bottoms = [
+            self._add(
+                headers, "Bottoms", color, name, color_name, "formal",
+            )
+            for color, name, color_name in (
+                ((20, 20, 20), "Black formal trousers", "Black"),
+                ((240, 235, 220), "Cream formal trousers", "Cream"),
+            )
+        ]
+        bright_top = self._add(
+            headers, "Tops", (255, 15, 20), "Bright red partywear top",
+            "Bright Red", "festive",
+        )
+        bridal_bottom = self._add(
+            headers, "Bottoms", (255, 210, 0), "Gold glitter bridal skirt",
+            "Gold", "festive",
+        )
+        shoes = self._add(
+            headers, "Shoes", (25, 25, 25), "Understated black flats",
+            "Black", "formal",
+        )
+        festive_lehenga = self._add(
+            headers, "Lehenga", (70, 65, 75),
+            "Muted grey festive lehenga", "Grey", "festive",
+        )
+        wedding_gown = self._add(
+            headers, "Dresses", (35, 35, 40),
+            "Black embroidered wedding gown", "Black", "festive",
+        )
+
+        response = self.client.post(
+            "/recommendations",
+            headers=headers,
+            json={"occasion": "janaza", "max_results": 20},
+        )
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual("Funeral", response.json()["occasion"])
+        funeral_recommendations = response.json()["recommendations"]
+        self.assertTrue(funeral_recommendations)
+        self.assertTrue(all(
+            not ({bright_top, bridal_bottom} & set(entry["item_ids"]))
+            for entry in funeral_recommendations
+        ))
+        self.assertTrue(all(
+            not ({festive_lehenga, wedding_gown} & set(entry["item_ids"]))
+            for entry in funeral_recommendations
+        ))
+        self.assertTrue(all(shoes in entry["item_ids"] for entry in funeral_recommendations))
+
+        target = funeral_recommendations[0]["item_ids"]
+        feedback = self.client.post(
+            "/recommendations/feedback",
+            headers=headers,
+            json={
+                "item_ids": target,
+                "action": "not_for_occasion",
+                "occasion": "memorial",
+            },
+        )
+        self.assertEqual(200, feedback.status_code, feedback.text)
+
+        funeral_after_feedback = self.client.post(
+            "/recommendations",
+            headers=headers,
+            json={"occasion": "condolence", "max_results": 20},
+        )
+        self.assertEqual(200, funeral_after_feedback.status_code)
+        self.assertEqual("Funeral", funeral_after_feedback.json()["occasion"])
+        self.assertNotIn(
+            set(target),
+            [set(entry["item_ids"]) for entry in
+             funeral_after_feedback.json()["recommendations"]],
+        )
+
+        general = self.client.post(
+            "/recommendations", headers=headers, json={"max_results": 20}
+        )
+        self.assertEqual(200, general.status_code, general.text)
+        self.assertIn(
+            set(target),
+            [set(entry["item_ids"]) for entry in general.json()["recommendations"]],
+            "Funeral-specific feedback must not become a general dislike.",
+        )
+
+        generated = self.client.post(
+            "/outfits/generate",
+            headers=headers,
+            json={
+                "selected_item_ids": [formal_tops[0], formal_bottoms[0]],
+                "occasion": "janaza",
+                "max_results": 3,
+            },
+        )
+        self.assertEqual(200, generated.status_code, generated.text)
+        self.assertEqual("Funeral", generated.json()["occasion"])
+        self.assertTrue(generated.json()["outfits"])
+
+    def test_feedback_persists_progressively_and_is_user_scoped(self):
+        alice = self._register("Taste Alice", "taste-alice@example.com")
+        bob = self._register("Taste Bob", "taste-bob@example.com")
+        alice_top1 = self._add(alice, "Tops", (200, 30, 40), "Red Top", "Red", "casual")
+        alice_top2 = self._add(alice, "Tops", (200, 30, 40), "Red Blouse", "Red", "casual")
+        alice_bottom1 = self._add(alice, "Bottoms", (25, 30, 45), "Black Trousers", "Black", "casual")
+        alice_bottom2 = self._add(alice, "Bottoms", (245, 245, 240), "White Trousers", "White", "casual")
+        bob_top = self._add(bob, "Tops", (35, 70, 180), "Blue Top", "Blue", "casual")
+        bob_bottom1 = self._add(bob, "Bottoms", (25, 30, 45), "Black Trousers", "Black", "casual")
+        self._add(bob, "Bottoms", (245, 245, 240), "White Trousers", "White", "casual")
+
+        def recommendations(headers):
+            response = self.client.post(
+                "/recommendations", headers=headers,
+                json={"max_results": 20, "piece_counts": [2]},
+            )
+            self.assertEqual(200, response.status_code, response.text)
+            return response.json()["recommendations"]
+
+        bob_before = recommendations(bob)
+        alice_before = recommendations(alice)
+        self.assertGreaterEqual(len(alice_before), 2)
+        first_entry = alice_before[0]
+        first_ids = first_entry["item_ids"]
+        self.assertEqual(200, self.client.post(
+            "/recommendations/feedback", headers=alice,
+            json={
+                "item_ids": first_ids,
+                "action": "like",
+                "template": first_entry["template"],
+                "style": first_entry["style"],
+            },
+        ).status_code)
+        alice_once = recommendations(alice)
+        once_score = next(
+            entry["rank_score"] for entry in alice_once
+            if set(entry["item_ids"]) == set(first_ids)
+        )
+        base_score = next(
+            entry["rank_score"] for entry in alice_before
+            if set(entry["item_ids"]) == set(first_ids)
+        )
+        self.assertGreater(once_score, base_score)
+
+        second_entry = next(
+            entry for entry in alice_once
+            if set(entry["item_ids"]) != set(first_ids)
+        )
+        second_ids = second_entry["item_ids"]
+        self.assertEqual(200, self.client.post(
+            "/recommendations/feedback", headers=alice,
+            json={
+                "item_ids": second_ids,
+                "action": "like",
+                "template": second_entry["template"],
+                "style": second_entry["style"],
+            },
+        ).status_code)
+        alice_twice = recommendations(alice)
+        twice_score = next(
+            entry["rank_score"] for entry in alice_twice
+            if set(entry["item_ids"]) == set(first_ids)
+        )
+        self.assertGreater(twice_score, once_score)
+
+        with self.TestSession() as db:
+            from models.feedback import OutfitFeedback
+
+            stored = db.query(OutfitFeedback).filter(
+                OutfitFeedback.ItemKey == ",".join(map(str, sorted(first_ids))),
+            ).one()
+            self.assertTrue(stored.Liked)
+            self.assertEqual(first_entry["template"], stored.Template)
+            self.assertEqual(first_entry["style"], stored.Style)
+
+        self.assertEqual(
+            bob_before,
+            recommendations(bob),
+            "Another user's preference history must not alter this ranking.",
+        )
 
     def test_photo_only_upload_fills_in_details(self):
         headers = self._register("Dina Test", "dina@example.com")
@@ -409,18 +1219,26 @@ class ApiFlowTests(unittest.TestCase):
 
         top = self._add(self.alice, "Tops", (30, 60, 200))
         jeans = self._add(self.alice, "Bottoms", (20, 20, 20))
+        shoes = self._add(self.alice, "Shoes", (40, 150, 70))
+        bag = self._add(self.alice, "Bags", (175, 115, 45))
+        accessory = self._add(self.alice, "Accessories", (145, 55, 155))
         with patch.object(looks, "UPLOAD_DIRECTORY", Path(self.tmp.name)), patch.object(
             looks, "CUTOUT_DIRECTORY", Path(self.tmp.name) / "cutouts"
         ), patch.object(looks, "LOOK_DIRECTORY", Path(self.tmp.name) / "looks"), patch(
-            "routers.clothing._make_cutout", return_value=None
+            "inference.garment_extraction.extract_garment",
+            return_value=_transparent_garment(),
         ):
             first = self.client.post(
-                "/outfits/styled-look", headers=self.alice, json={"item_ids": [top, jeans]}
+                "/outfits/styled-look",
+                headers=self.alice,
+                json={"item_ids": [top, jeans, shoes, bag, accessory]},
             )
             self.assertEqual(200, first.status_code, first.text)
             self.assertFalse(first.json()["cached"])
             again = self.client.post(
-                "/outfits/styled-look", headers=self.alice, json={"item_ids": [jeans, top]}
+                "/outfits/styled-look",
+                headers=self.alice,
+                json={"item_ids": [accessory, bag, shoes, jeans, top]},
             )
             self.assertTrue(again.json()["cached"])
             url = first.json()["image_url"]
@@ -433,6 +1251,81 @@ class ApiFlowTests(unittest.TestCase):
                 "/outfits/styled-look", headers=self.bob, json={"item_ids": [top]}
             )
             self.assertEqual(422, stolen.status_code)
+
+    def test_selection_feedback_suppresses_disliked_and_boosts_liked_generated_looks(self):
+        headers = self._register("Generator Taste", "generator-taste@example.com")
+        top = self._add(headers, "Tops", (30, 60, 200), "Blue Shirt", "Blue", "casual")
+        bottom1 = self._add(headers, "Bottoms", (20, 20, 20), "Black Trousers", "Black", "casual")
+        bottom2 = self._add(headers, "Bottoms", (245, 245, 240), "White Trousers", "White", "casual")
+        shoes = self._add(headers, "Shoes", (245, 245, 240), "White Sneakers", "White", "casual")
+        bag = self._add(headers, "Bags", (175, 115, 45), "Tan Tote", "Brown", "casual")
+
+        def generate():
+            response = self.client.post(
+                "/outfits/generate",
+                headers=headers,
+                json={"selected_item_ids": [top, bottom1], "max_results": 20},
+            )
+            self.assertEqual(200, response.status_code, response.text)
+            return response.json()["outfits"]
+
+        before = generate()
+        self.assertTrue(any(shoes in outfit["item_ids"] for outfit in before))
+        self.assertTrue(any(bag in outfit["item_ids"] for outfit in before))
+        disliked = before[0]
+        feedback = self.client.post(
+            "/recommendations/feedback",
+            headers=headers,
+            json={
+                "item_ids": disliked["item_ids"],
+                "action": "dislike",
+                "template": disliked["template"],
+                "style": disliked["style"],
+            },
+        )
+        self.assertEqual(200, feedback.status_code, feedback.text)
+        after_dislike = generate()
+        self.assertNotIn(
+            set(disliked["item_ids"]),
+            [set(outfit["item_ids"]) for outfit in after_dislike],
+        )
+
+        liked = after_dislike[0]
+        base_score = liked["rank_score"]
+        response = self.client.post(
+            "/recommendations/feedback",
+            headers=headers,
+            json={
+                "item_ids": liked["item_ids"],
+                "action": "like",
+                "template": liked["template"],
+                "style": liked["style"],
+            },
+        )
+        self.assertEqual(200, response.status_code, response.text)
+        after_like = generate()
+        liked_again = next(
+            outfit for outfit in after_like
+            if set(outfit["item_ids"]) == set(liked["item_ids"])
+        )
+        self.assertGreater(liked_again["rank_score"], base_score)
+
+    def test_styled_look_does_not_treat_original_photos_as_cutouts(self):
+        import routers.composed_looks as looks
+
+        top = self._add(self.alice, "Tops", (30, 60, 200))
+        with patch.object(looks, "UPLOAD_DIRECTORY", Path(self.tmp.name)), patch.object(
+            looks, "CUTOUT_DIRECTORY", Path(self.tmp.name) / "cutouts"
+        ), patch(
+            "inference.garment_extraction.extract_garment",
+            side_effect=RuntimeError("garment extraction unavailable"),
+        ), patch("routers.clothing._make_cutout", return_value=None):
+            response = self.client.post(
+                "/outfits/styled-look", headers=self.alice, json={"item_ids": [top]}
+            )
+
+        self.assertEqual(503, response.status_code)
+        self.assertIn("cut-out is unavailable", response.json()["detail"])
 
     def test_detect_endpoint_suggests_category(self):
         response = self.client.post(

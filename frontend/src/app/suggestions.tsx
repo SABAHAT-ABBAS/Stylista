@@ -1,6 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -18,7 +18,13 @@ import { AppNavigationDrawer } from '@/components/app-navigation-drawer';
 import { AuthMessage, authPalette as palette } from '@/components/auth-ui';
 import { AuthenticatedClothingImage } from '@/components/authenticated-clothing-image';
 import { OutfitFlatLay } from '@/components/outfit-flat-lay';
+import { uniqueOutfitsByItems } from '@/lib/recommendation-results';
 import { slotFor } from '@/lib/outfit-body-layout';
+import {
+  inspirationRoleForItem,
+  replaceInspirationSelection,
+} from '@/lib/inspiration-selection';
+import { updateSuggestionVote, type SuggestionVote } from '@/lib/suggestion-feedback';
 import {
   ApiError,
   ClothingItem,
@@ -28,6 +34,7 @@ import {
   createOutfit,
   getApiErrorMessage,
   getClothingItems,
+  getOutfitFeedback,
   getRecommendations,
   matchInspiration,
   resetOutfitFeedback,
@@ -47,15 +54,24 @@ const BUILT_IN_OCCASIONS: OutfitOccasion[] = [
   'Formal',
   'Party',
   'Wedding',
+  'Funeral',
   'Festive',
   'Travel',
 ];
 const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
 
-type Vote = 'like' | 'dislike' | 'not_for_occasion' | null;
-
 function comboKey(ids: number[]): string {
   return [...ids].sort((a, b) => a - b).join(',');
+}
+
+function occasionVoteKey(occasion: string | null, ids: number[]): string {
+  const occasionKey = (occasion ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return `${occasionKey}:${comboKey(ids)}`;
+}
+
+function suggestionKey(occasion: string | null, ids: number[]): string {
+  const occasionKey = (occasion ?? '').trim().toLowerCase() || 'any';
+  return `${occasionKey}:${comboKey(ids)}`;
 }
 
 export default function SuggestionsScreen() {
@@ -75,10 +91,18 @@ export default function SuggestionsScreen() {
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [votes, setVotes] = useState<Record<string, Vote>>({});
+  const [votes, setVotes] = useState<Record<string, SuggestionVote>>({});
+  const [removedSuggestionItems, setRemovedSuggestionItems] = useState<
+    Record<string, number[]>
+  >({});
   const [savingKey, setSavingKey] = useState('');
   const [inspiration, setInspiration] = useState<InspirationResult | null>(null);
+  const [activeInspirationIds, setActiveInspirationIds] = useState<number[]>([]);
   const [matching, setMatching] = useState(false);
+  const suggestionRequestId = useRef(0);
+  const shownByOccasion = useRef(
+    new Map<string, { item_ids: number[]; style: string }[]>()
+  );
 
   const itemById = useMemo(
     () => new Map(items.map((item) => [item.ItemId, item])),
@@ -107,10 +131,17 @@ export default function SuggestionsScreen() {
           }
           const wardrobe = await getClothingItems(saved);
           const custom = await getCustomOccasions();
+          const savedFeedback = await getOutfitFeedback(saved);
           if (active) {
             setToken(saved);
             setItems(wardrobe);
             setCustomOccasions(custom);
+            setVotes(Object.fromEntries(savedFeedback.feedback.map((entry) => [
+              entry.action === 'not_for_occasion'
+                ? occasionVoteKey(entry.occasion, entry.item_ids)
+                : comboKey(entry.item_ids),
+              entry.action,
+            ])));
           }
         } catch (loadError) {
           await handleAuthError(loadError);
@@ -122,58 +153,128 @@ export default function SuggestionsScreen() {
     }, [handleAuthError])
   );
 
-  async function loadSuggestions(): Promise<void> {
+  async function loadSuggestions(activeOccasion = occasion): Promise<void> {
     if (!token) return;
+    const requestId = ++suggestionRequestId.current;
+    const historyKey = `${token}:${(activeOccasion ?? '').trim().toLowerCase() || 'any'}`;
+    const recentlyShown = shownByOccasion.current.get(historyKey) ?? [];
     setLoading(true);
     setError('');
     setNotice('');
+    setResults(null);
+    setRemovedSuggestionItems({});
     try {
-      const result = await getRecommendations(token, { occasion, max_results: 6 });
-      setResults(result.recommendations);
-      setMessage(result.message);
-      setNote(result.note);
-      if (result.skipped_item_ids.length > 0) {
-        setNotice(
-          `${result.skipped_item_ids.length} item(s) without a photo were skipped.`
+      const result = await getRecommendations(token, {
+        occasion: activeOccasion,
+        max_results: 20,
+        recently_shown: recentlyShown,
+        variation_seed: requestId,
+      });
+      if (requestId === suggestionRequestId.current) {
+        const history = new Map(
+          recentlyShown.map((entry) => [comboKey(entry.item_ids), entry])
         );
+        for (const entry of result.recommendations) {
+          history.set(comboKey(entry.item_ids), {
+            item_ids: [...entry.item_ids],
+            style: entry.style,
+          });
+        }
+        shownByOccasion.current.set(
+          historyKey,
+          [...history.values()].slice(-1000)
+        );
+        setResults(uniqueOutfitsByItems(result.recommendations));
+        setMessage(result.message);
+        setNote(result.note);
+        if (result.skipped_item_ids.length > 0) {
+          setNotice(
+            `${result.skipped_item_ids.length} item(s) without a photo were skipped.`
+          );
+        }
       }
     } catch (requestError) {
-      await handleAuthError(requestError);
+      if (requestId === suggestionRequestId.current) {
+        await handleAuthError(requestError);
+      }
     } finally {
-      setLoading(false);
+      if (requestId === suggestionRequestId.current) {
+        setLoading(false);
+      }
     }
   }
 
-  async function vote(entry: OutfitRecommendation, action: Exclude<Vote, null>): Promise<void> {
+  function selectOccasion(value: string | null): void {
+    setOccasion(value);
+    setResults(null);
+    void loadSuggestions(value);
+  }
+
+  async function vote(
+    entry: OutfitRecommendation,
+    action: Exclude<SuggestionVote, null>,
+  ): Promise<void> {
     if (!token) return;
-    const key = comboKey(entry.item_ids);
+    const key = action === 'not_for_occasion'
+      ? occasionVoteKey(occasion, entry.item_ids)
+      : comboKey(entry.item_ids);
     const previous = votes[key] ?? null;
-    const undo = previous === action;
-    setVotes((current) => ({ ...current, [key]: undo ? null : action }));
     try {
-      if (action === 'not_for_occasion') {
-        await sendOutfitFeedback(
+      const { undo } = await updateSuggestionVote(
+        previous,
+        action,
+        (isUndo) => sendOutfitFeedback(
           token,
           entry,
-          undo ? 'good_for_occasion' : 'not_for_occasion',
-          occasion
+          action === 'not_for_occasion'
+            ? isUndo ? 'good_for_occasion' : 'not_for_occasion'
+            : isUndo ? 'clear' : action,
+          occasion,
+        ),
+        (voteValue) =>
+          setVotes((current) => ({ ...current, [key]: voteValue })),
+      );
+      if (action === 'not_for_occasion') {
+        setNotice(
+          undo
+            ? `Updated your occasion feedback for ${occasion}.`
+            : `Thanks — this look will be excluded from future ${occasion} suggestions.`
         );
-        if (!undo) {
-          setNotice(
-            `Thanks — Stylista will avoid looks like this for ${occasion}.`
-          );
-          setResults((current) =>
-            current ? current.filter((r) => comboKey(r.item_ids) !== key) : current
-          );
-        }
+      } else if (undo) {
+        setNotice('Your feedback was cleared.');
+      } else if (action === 'like') {
+        setNotice('Thanks — your Like was saved. Suggestions stay in place until you refresh.');
       } else {
-        await sendOutfitFeedback(token, entry, undo ? 'clear' : action, occasion);
-        if (action === 'dislike' && !undo) {
-          setNotice('Got it — we won’t suggest that combination again.');
-        }
+        setNotice('Got it — your Dislike was saved. Suggestions stay in place until you refresh.');
       }
     } catch (requestError) {
-      setVotes((current) => ({ ...current, [key]: previous }));
+      await handleAuthError(requestError);
+    }
+  }
+
+  async function removeSuggestionItem(
+    entry: OutfitRecommendation,
+    itemId: number,
+  ): Promise<void> {
+    if (!token) return;
+    const key = suggestionKey(occasion, entry.item_ids);
+    setRemovedSuggestionItems((current) => ({
+      ...current,
+      [key]: [...new Set([...(current[key] ?? []), itemId])],
+    }));
+    try {
+      await sendOutfitFeedback(token, entry, 'remove_item', occasion, itemId);
+      setNotice('Removed this piece from the look. Stylista will learn from your preference.');
+    } catch (requestError) {
+      setRemovedSuggestionItems((current) => {
+        const remaining = (current[key] ?? []).filter((id) => id !== itemId);
+        if (remaining.length === 0) {
+          const next = { ...current };
+          delete next[key];
+          return next;
+        }
+        return { ...current, [key]: remaining };
+      });
       await handleAuthError(requestError);
     }
   }
@@ -191,6 +292,7 @@ export default function SuggestionsScreen() {
       await saveCustomOccasions(next).catch(() => undefined);
     }
     setOccasion(name);
+    void loadSuggestions(name);
     setNewOccasion('');
     setAddingOccasion(false);
   }
@@ -198,7 +300,10 @@ export default function SuggestionsScreen() {
   async function removeOccasion(name: string): Promise<void> {
     const next = customOccasions.filter((o) => o !== name);
     setCustomOccasions(next);
-    if (occasion === name) setOccasion(null);
+    if (occasion === name) {
+      setOccasion(null);
+      void loadSuggestions(null);
+    }
     await saveCustomOccasions(next).catch(() => undefined);
   }
 
@@ -251,6 +356,7 @@ export default function SuggestionsScreen() {
         mimeType: asset.mimeType ?? null,
       });
       setInspiration(result);
+      setActiveInspirationIds(result.suggested_outfit_item_ids);
     } catch (requestError) {
       await handleAuthError(requestError);
     } finally {
@@ -263,6 +369,7 @@ export default function SuggestionsScreen() {
     try {
       await resetOutfitFeedback(token);
       setVotes({});
+      setRemovedSuggestionItems({});
       setNotice('Your likes and dislikes were cleared.');
     } catch (requestError) {
       await handleAuthError(requestError);
@@ -288,37 +395,74 @@ export default function SuggestionsScreen() {
     });
   }
 
-  function renderPieces(ids: number[]) {
+  function selectInspirationItem(id: number, replaceFinishing = false): void {
+    setActiveInspirationIds((current) => {
+      const base = replaceFinishing
+        ? current.filter((itemId) => {
+          const item = itemById.get(itemId);
+          if (!item) return true;
+          return ['tops', 'bottoms', 'all-body'].includes(
+            inspirationRoleForItem(item),
+          );
+        })
+        : current;
+      return replaceInspirationSelection(base, id, items);
+    });
+  }
+
+  function renderPieces(
+    ids: number[],
+    onRemove?: (itemId: number) => void,
+    onSelect?: (itemId: number) => void,
+  ) {
     return (
       <View style={styles.pieces}>
         {ids.map((id) => {
           const item = itemById.get(id);
           const selected = mix.includes(id);
           return (
-            <Pressable
-              accessibilityHint="Adds this piece to your own mix"
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              key={id}
-              onPress={() => toggleMix(id)}
-              style={styles.piece}
-            >
-              <View style={[styles.pieceFrame, selected && styles.pieceSelected]}>
-                {item && token ? (
-                  <AuthenticatedClothingImage item={item} token={token} preferCutout style={styles.pieceImage} />
-                ) : (
-                  <View style={styles.pieceImage} />
-                )}
-                {selected ? (
-                  <View style={styles.check}>
-                    <Text style={styles.checkText}>✓</Text>
-                  </View>
-                ) : null}
-              </View>
+            <View key={id} style={styles.piece}>
+              <Pressable
+                accessibilityHint={onSelect
+                  ? 'Replaces this role on the inspiration board'
+                  : 'Adds this piece to your own mix'}
+                accessibilityRole="button"
+                accessibilityState={{
+                  selected: onSelect ? activeInspirationIds.includes(id) : selected,
+                }}
+                onPress={() => onSelect ? onSelect(id) : toggleMix(id)}
+              >
+                <View style={[
+                  styles.pieceFrame,
+                  (onSelect ? activeInspirationIds.includes(id) : selected)
+                    && styles.pieceSelected,
+                ]}>
+                  {item && token ? (
+                    <AuthenticatedClothingImage item={item} token={token} preferCutout style={styles.pieceImage} />
+                  ) : (
+                    <View style={styles.pieceImage} />
+                  )}
+                  {selected ? (
+                    <View style={styles.check}>
+                      <Text style={styles.checkText}>✓</Text>
+                    </View>
+                  ) : null}
+                </View>
+              </Pressable>
+              {onRemove ? (
+                <Pressable
+                  accessibilityLabel={`Remove ${item ? item.ItemName || item.CategoryName : `item ${id}`} from this suggestion`}
+                  accessibilityRole="button"
+                  onPress={() => onRemove(id)}
+                  style={styles.removePiece}
+                >
+                  <Text style={styles.removePieceText}>×</Text>
+                </Pressable>
+              ) : null}
               <Text numberOfLines={2} style={styles.pieceLabel}>
                 {item ? item.ItemName || item.CategoryName : `Item ${id}`}
               </Text>
-            </Pressable>
+            </View>
           );
         })}
       </View>
@@ -328,6 +472,13 @@ export default function SuggestionsScreen() {
   const mixItems = mix
     .map((id) => itemById.get(id))
     .filter((item): item is ClothingItem => Boolean(item));
+  const activeInspirationItems = activeInspirationIds
+    .map((id) => itemById.get(id))
+    .filter((item): item is ClothingItem => Boolean(item));
+  const activeInspirationRoles = new Set(
+    activeInspirationItems.map(inspirationRoleForItem),
+  );
+  const inspirationBoardKey = activeInspirationIds.slice().sort((a, b) => a - b).join(',');
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -341,9 +492,14 @@ export default function SuggestionsScreen() {
         </Text>
         <Text style={styles.sectionTitle}>What’s the occasion?</Text>
         <View style={styles.chips}>
-          <Chip label="Any" active={occasion === null} onPress={() => setOccasion(null)} />
+          <Chip label="Any" active={occasion === null} onPress={() => selectOccasion(null)} />
           {BUILT_IN_OCCASIONS.map((value) => (
-            <Chip key={value} label={value} active={occasion === value} onPress={() => setOccasion(value)} />
+            <Chip
+              key={value}
+              label={value}
+              active={occasion === value}
+              onPress={() => selectOccasion(value)}
+            />
           ))}
           {customOccasions.map((value) => (
             <Pressable
@@ -351,7 +507,7 @@ export default function SuggestionsScreen() {
               accessibilityRole="button"
               key={value}
               onLongPress={() => void removeOccasion(value)}
-              onPress={() => setOccasion(value)}
+              onPress={() => selectOccasion(value)}
               style={[styles.chip, occasion === value && styles.chipActive]}
             >
               <Text style={[styles.chipText, occasion === value && styles.chipTextActive]}>
@@ -402,16 +558,24 @@ export default function SuggestionsScreen() {
 
         {results?.map((entry, index) => {
           const key = comboKey(entry.item_ids);
+          const occasionKey = occasionVoteKey(occasion, entry.item_ids);
+          const removalKey = suggestionKey(occasion, entry.item_ids);
           const current = votes[key] ?? null;
+          const occasionVote = votes[occasionKey] ?? null;
+          const hiddenItems = new Set(removedSuggestionItems[removalKey] ?? []);
+          const visibleItemIds = entry.item_ids.filter((id) => !hiddenItems.has(id));
           return (
             <View key={key} style={styles.card}>
               <Text style={styles.cardTitle}>
-                Look {index + 1} · {entry.piece_count} pieces
+                Look {index + 1} · {visibleItemIds.length} pieces
               </Text>
               {entry.template ? (
                 <Text style={styles.estimate}>{entry.template}</Text>
               ) : null}
-              {renderPieces(entry.item_ids)}
+              {renderPieces(
+                visibleItemIds,
+                (itemId) => void removeSuggestionItem(entry, itemId),
+              )}
               {entry.reasons.map((reason) => (
                 <Text key={reason} style={styles.reason}>• {reason}</Text>
               ))}
@@ -424,7 +588,7 @@ export default function SuggestionsScreen() {
                 {occasion ? (
                   <Chip
                     label={`Not for ${occasion}`}
-                    active={current === 'not_for_occasion'}
+                    active={occasionVote === 'not_for_occasion'}
                     onPress={() => void vote(entry, 'not_for_occasion')}
                   />
                 ) : null}
@@ -472,12 +636,11 @@ export default function SuggestionsScreen() {
                 <Text style={styles.arrow}>→</Text>
                 <View style={styles.inspirationColumn}>
                   <Text style={styles.groupTitle}>From your wardrobe</Text>
-                  {inspiration.suggested_outfit_item_ids.length > 0 && token ? (
+                  {activeInspirationItems.length > 0 && token ? (
                     <OutfitFlatLay
                       compact
-                      items={inspiration.suggested_outfit_item_ids
-                        .map((id) => itemById.get(id))
-                        .filter((item): item is ClothingItem => Boolean(item))}
+                      key={inspirationBoardKey}
+                      items={activeInspirationItems}
                       token={token}
                     />
                   ) : (
@@ -486,27 +649,43 @@ export default function SuggestionsScreen() {
                 </View>
               </View>
             ) : null}
-            {inspiration.suggested_outfit_item_ids.length > 0 ? (
+            {activeInspirationIds.length > 0 ? (
               <>
-                <Text style={styles.cardTitle}>Closest pieces from your wardrobe</Text>
-                {renderPieces(inspiration.suggested_outfit_item_ids)}
+                <Text style={styles.cardTitle}>Inspired outfit · tap an option below to swap</Text>
+                {renderPieces(activeInspirationIds)}
                 <View style={styles.actions}>
                   <Chip
                     label="Save outfit"
                     active={false}
-                    onPress={() => void saveOutfit(inspiration.suggested_outfit_item_ids, 'Inspired look')}
+                    onPress={() => void saveOutfit(activeInspirationIds, 'Inspired look')}
                   />
                 </View>
               </>
             ) : null}
-            {inspiration.groups.map((group) => (
-              <View key={group.category} style={styles.group}>
-                <Text style={styles.groupTitle}>
-                  {group.category} · {group.has_close_match ? 'close match' : 'alternatives'}
-                </Text>
-                {renderPieces(group.matches.map((match) => match.item_id))}
-              </View>
-            ))}
+            {inspiration.groups.map((group) => {
+              const isFinishingGroup = group.category === 'finishing';
+              const matches = group.matches.filter((match) => {
+                const item = itemById.get(match.item_id);
+                return Boolean(
+                  item
+                  && (isFinishingGroup
+                    || activeInspirationRoles.has(inspirationRoleForItem(item))),
+                );
+              });
+              if (!matches.length) return null;
+              return (
+                <View key={group.category} style={styles.group}>
+                  <Text style={styles.groupTitle}>
+                    {group.category} · {group.has_close_match ? 'close match' : 'alternatives'}
+                  </Text>
+                  {renderPieces(
+                    matches.map((match) => match.item_id),
+                    undefined,
+                    (itemId) => selectInspirationItem(itemId, isFinishingGroup),
+                  )}
+                </View>
+              );
+            })}
             <Text style={styles.hint}>{inspiration.note}</Text>
           </View>
         ) : null}
@@ -612,10 +791,12 @@ const styles = StyleSheet.create({
   card: { backgroundColor: palette.white, borderRadius: 18, borderWidth: 1, borderColor: palette.border, padding: 16, gap: 10 },
   cardTitle: { fontSize: 16, fontWeight: '700', color: palette.charcoal },
   pieces: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
-  piece: { width: 96, gap: 4 },
+  piece: { width: 96, gap: 4, position: 'relative' },
   pieceFrame: { borderRadius: 14, borderWidth: 2, borderColor: 'transparent' },
   pieceSelected: { borderColor: palette.charcoal },
   pieceImage: { width: 96, height: 112, borderRadius: 12, backgroundColor: palette.background, overflow: 'hidden' },
+  removePiece: { position: 'absolute', top: 4, right: 4, zIndex: 2, width: 24, height: 24, borderRadius: 12, backgroundColor: palette.white, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: palette.border },
+  removePieceText: { color: palette.rose, fontSize: 20, lineHeight: 22, fontWeight: '700' },
   check: { position: 'absolute', top: 6, right: 6, width: 22, height: 22, borderRadius: 11, backgroundColor: palette.charcoal, alignItems: 'center', justifyContent: 'center' },
   checkText: { color: palette.white, fontSize: 13, fontWeight: '700' },
   mixBar: { position: 'absolute', left: 16, right: 16, bottom: 24, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: palette.charcoal, borderRadius: 18, paddingVertical: 10, paddingHorizontal: 14 },

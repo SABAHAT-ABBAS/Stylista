@@ -17,6 +17,7 @@ import { AppNavigationDrawer } from '@/components/app-navigation-drawer';
 import { AuthMessage, authPalette as palette } from '@/components/auth-ui';
 import { AuthenticatedClothingImage } from '@/components/authenticated-clothing-image';
 import { OutfitFlatLay } from '@/components/outfit-flat-lay';
+import { uniqueOutfitsByItems } from '@/lib/recommendation-results';
 import {
   ApiError,
   ClothingItem,
@@ -38,6 +39,7 @@ const OCCASIONS: OutfitOccasion[] = [
   'Formal',
   'Party',
   'Wedding',
+  'Funeral',
   'Festive',
   'Travel',
 ];
@@ -149,7 +151,7 @@ export default function GeneratedOutfitsScreen() {
         setMessage(generated.message);
         setMissingCategories(generated.missing_categories ?? []);
         setCards(
-          generated.outfits.map((outfit) => ({
+          uniqueOutfitsByItems(generated.outfits).map((outfit) => ({
             outfit,
             lockedItemIds:
               outfit.selected_item_ids.length > 0

@@ -18,12 +18,14 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from models.clothing import ClothingCategory, ClothingItem
-from models.feedback import OccasionFeedback, OutfitFeedback
+from models.feedback import ItemPreferenceFeedback, OccasionFeedback, OutfitFeedback
 from models.user import User
 from schemas.recommendation import (
     CategoryDetectionResponse,
     FeedbackRequest,
     FeedbackResponse,
+    FeedbackStateEntry,
+    FeedbackStateResponse,
     InspirationResponse,
     RecommendationRequest,
     RecommendationResponse,
@@ -40,6 +42,17 @@ UPLOAD_DIRECTORY = Path(__file__).resolve().parents[1] / "uploads"
 CUTOUT_DIRECTORY = UPLOAD_DIRECTORY / "cutouts"
 FEATURE_CACHE_DIRECTORY = UPLOAD_DIRECTORY / "features"
 MAX_QUERY_IMAGE_BYTES = 5 * 1024 * 1024
+INSPIRATION_FORMALITY_PROMPTS = (
+    "a casual everyday outfit",
+    "a smart casual or semi-formal outfit",
+    "an elegant formal outfit",
+    "a heavily embellished festive or bridal outfit",
+)
+INSPIRATION_STYLE_PROMPTS = (
+    ("western", "a contemporary Western outfit"),
+    ("desi", "a traditional South Asian Desi outfit"),
+    ("fusion", "a fusion outfit mixing Western and South Asian styles"),
+)
 
 
 def _ml_unavailable(exc: Exception) -> HTTPException:
@@ -52,6 +65,16 @@ def _ml_unavailable(exc: Exception) -> HTTPException:
 
 def _item_key(item_ids: list[int]) -> str:
     return ",".join(str(i) for i in sorted(set(item_ids)))
+
+
+def _parse_item_key(value: str) -> frozenset[int]:
+    try:
+        item_ids = [int(part) for part in value.split(",") if part]
+    except ValueError:
+        return frozenset()
+    if any(item_id <= 0 for item_id in item_ids):
+        return frozenset()
+    return frozenset(item_ids)
 
 
 def _user_items(db: Session, user_id: int) -> list[tuple[ClothingItem, str]]:
@@ -158,22 +181,155 @@ def _wardrobe_items(rows: list[tuple[ClothingItem, str]]):
     return ready, skipped
 
 
-def _feedback_profile(db: Session, user_id: int):
-    from inference.recommendation import FeedbackProfile, OccasionVote
+def _inspiration_wardrobe_embeddings(
+    rows: list[tuple[ClothingItem, str]],
+    wardrobe_items,
+):
+    """Re-embed closet cut-outs with the same full-frame preprocessing as inspiration."""
+    from dataclasses import replace
+
+    from PIL import Image, ImageOps
+
+    from inference.clip_inference import ClipInferenceError, extract_clip_embeddings_from_images
+
+    rows_by_id = {item.ItemId: item for item, _ in rows}
+    image_ids = []
+    images = []
+    try:
+        for wardrobe_item in wardrobe_items:
+            row = rows_by_id[wardrobe_item.item_id]
+            image_path = _image_path(row)
+            if image_path is None:
+                raise ClipInferenceError(
+                    f"Image for wardrobe item {wardrobe_item.item_id} is unavailable."
+                )
+            digest = hashlib.sha256(image_path.read_bytes()).hexdigest()
+            cutout = CUTOUT_DIRECTORY / f"{row.ItemId}-{digest}.png"
+            source_path = cutout if cutout.is_file() else image_path
+            with Image.open(source_path) as source:
+                images.append(ImageOps.exif_transpose(source).copy())
+            image_ids.append(wardrobe_item.item_id)
+        embeddings = extract_clip_embeddings_from_images(
+            images,
+            preserve_frame=True,
+        )
+    finally:
+        for image in images:
+            image.close()
+
+    by_id = dict(zip(image_ids, embeddings))
+    return [
+        replace(item, embedding=by_id[item.item_id])
+        for item in wardrobe_items
+    ]
+
+
+def _feedback_profile(
+    db: Session,
+    user_id: int,
+    wardrobe_items=None,
+    occasion: str | None = None,
+):
+    from inference.category_inference import CategoryInferenceError, resolve_category
+    from inference.recommendation import (
+        FeedbackProfile,
+        OccasionVote,
+        PreferenceExample,
+        normalize_occasion,
+    )
 
     profile = FeedbackProfile()
-    for row in db.query(OutfitFeedback).filter(OutfitFeedback.UserId == user_id).all():
-        key = frozenset(int(part) for part in row.ItemKey.split(",") if part)
+    owned_rows = (
+        db.query(ClothingItem, ClothingCategory.CategoryName)
+        .join(ClothingCategory, ClothingCategory.CategoryId == ClothingItem.CategoryId)
+        .filter(ClothingItem.UserId == user_id)
+        .all()
+    )
+    owned_items = {item.ItemId: (item, category) for item, category in owned_rows}
+    analyzed_items = {
+        item.item_id: item for item in (wardrobe_items or [])
+    }
+
+    latest_outfit_feedback = {}
+    for row in (
+        db.query(OutfitFeedback)
+        .filter(OutfitFeedback.UserId == user_id)
+        .order_by(OutfitFeedback.FeedbackId)
+        .all()
+    ):
+        key = _parse_item_key(row.ItemKey)
+        if key and key <= owned_items.keys():
+            latest_outfit_feedback[key] = row
+
+    for key, row in latest_outfit_feedback.items():
         (profile.liked if row.Liked else profile.disliked).add(key)
-    for row in db.query(OccasionFeedback).filter(OccasionFeedback.UserId == user_id).all():
+        categories, colors, garment_styles = set(), set(), set()
+        for item_id in key:
+            item, category_name = owned_items[item_id]
+            try:
+                resolved_category = resolve_category(category_name)
+            except CategoryInferenceError:
+                resolved_category = category_name
+            categories.update((resolved_category, category_name))
+            analyzed = analyzed_items.get(item_id)
+            color = (
+                getattr(analyzed, "db_color", None)
+                or getattr(analyzed, "color_name", None)
+                or getattr(item, "Color", None)
+            )
+            style = (
+                getattr(analyzed, "style_name", None)
+                or getattr(item, "Style", None)
+            )
+            if color:
+                colors.add(str(color))
+            if style:
+                garment_styles.add(str(style))
+        profile.preference_examples.append(PreferenceExample(
+            item_key=key,
+            liked=bool(row.Liked),
+            categories=frozenset(categories),
+            colors=frozenset(colors),
+            garment_styles=frozenset(garment_styles),
+            template=row.Template,
+            outfit_style=row.Style,
+        ))
+    from inference.recommendation import normalize_occasion
+
+    latest_occasion_feedback = {}
+    for row in (
+        db.query(OccasionFeedback)
+        .filter(OccasionFeedback.UserId == user_id)
+        .order_by(OccasionFeedback.FeedbackId)
+        .all()
+    ):
+        key = _parse_item_key(row.ItemKey)
+        normalized_row_occasion = normalize_occasion(row.Occasion)
+        if key and key <= owned_items.keys() and normalized_row_occasion:
+            latest_occasion_feedback[(normalized_row_occasion, key)] = row
+
+    for (normalized_row_occasion, key), row in latest_occasion_feedback.items():
         profile.occasion_votes.append(OccasionVote(
-            occasion=row.Occasion,
-            item_key=frozenset(int(part) for part in row.ItemKey.split(",") if part),
+            occasion=normalized_row_occasion,
+            item_key=key,
             suitable=bool(row.Suitable),
             template=row.Template,
             style=row.Style,
             category_key=row.CategoryKey,
         ))
+    normalized_occasion = normalize_occasion(occasion)
+    for row in (
+        db.query(ItemPreferenceFeedback)
+        .filter(ItemPreferenceFeedback.UserId == user_id)
+        .all()
+    ):
+        if not row.Disliked:
+            continue
+        if row.Occasion is None or (
+            normalized_occasion
+            and normalize_occasion(row.Occasion) == normalized_occasion
+        ):
+            profile.item_dislikes.add(row.ItemId)
     return profile
 
 
@@ -226,10 +382,16 @@ def get_recommendations(
             items,
             predict,
             occasion=payload.occasion,
-            feedback=_feedback_profile(db, current_user.UserId),
+            feedback=_feedback_profile(
+                db, current_user.UserId, items, occasion=payload.occasion
+            ),
             text_embedder=extract_text_embeddings,
             max_results=payload.max_results,
             piece_counts=payload.piece_counts,
+            recently_shown=[
+                entry.model_dump() for entry in payload.recently_shown
+            ],
+            variation_seed=payload.variation_seed,
         )
     except (ClipInferenceError, ColorInferenceError, PredictionError) as exc:
         raise _ml_unavailable(exc) from exc
@@ -261,7 +423,32 @@ def save_feedback(
     key = _item_key(payload.item_ids)
     action = payload.action
     try:
-        if action in ("not_for_occasion", "good_for_occasion"):
+        if action == "remove_item":
+            if payload.item_id not in set(payload.item_ids):
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    "The removed item must belong to the selected suggestion.",
+                )
+            filters = [
+                ItemPreferenceFeedback.UserId == current_user.UserId,
+                ItemPreferenceFeedback.ItemId == payload.item_id,
+            ]
+            filters.append(
+                ItemPreferenceFeedback.Occasion.is_(None)
+                if payload.occasion is None
+                else ItemPreferenceFeedback.Occasion == payload.occasion
+            )
+            row = db.query(ItemPreferenceFeedback).filter(*filters).first()
+            if row is None:
+                db.add(ItemPreferenceFeedback(
+                    UserId=current_user.UserId,
+                    ItemId=payload.item_id,
+                    Occasion=payload.occasion,
+                    Disliked=True,
+                ))
+            else:
+                row.Disliked = True
+        elif action in ("not_for_occasion", "good_for_occasion"):
             from inference.category_inference import CategoryInferenceError, resolve_category
             from inference.recommendation import category_key
 
@@ -271,16 +458,23 @@ def save_feedback(
                     resolved.append(resolve_category(name))
                 except CategoryInferenceError:
                     resolved.append(name.lower())
-            occasion = " ".join(payload.occasion.split())[:50]
-            row = (
-                db.query(OccasionFeedback)
-                .filter(
-                    OccasionFeedback.UserId == current_user.UserId,
-                    OccasionFeedback.Occasion == occasion,
-                    OccasionFeedback.ItemKey == key,
-                )
-                .first()
-            )
+            from inference.recommendation import normalize_occasion
+
+            occasion = normalize_occasion(payload.occasion) or payload.occasion
+            occasion = occasion[:50]
+            target_items = frozenset(payload.item_ids)
+            matching_rows = [
+                candidate
+                for candidate in db.query(OccasionFeedback).filter(
+                    OccasionFeedback.UserId == current_user.UserId
+                ).all()
+                if normalize_occasion(candidate.Occasion) == occasion
+                and _parse_item_key(candidate.ItemKey) == target_items
+            ]
+            row = max(matching_rows, key=lambda candidate: candidate.FeedbackId, default=None)
+            for duplicate in matching_rows:
+                if duplicate is not row:
+                    db.delete(duplicate)
             if row is None:
                 row = OccasionFeedback(
                     UserId=current_user.UserId, Occasion=occasion, ItemKey=key,
@@ -288,15 +482,24 @@ def save_feedback(
                 )
                 db.add(row)
             row.Suitable = action == "good_for_occasion"
+            row.Occasion = occasion
+            row.ItemKey = key
             row.Template = payload.template
             row.Style = payload.style
             row.CategoryKey = category_key(resolved)[:300]
         else:
-            row = (
-                db.query(OutfitFeedback)
-                .filter(OutfitFeedback.UserId == current_user.UserId, OutfitFeedback.ItemKey == key)
-                .first()
-            )
+            target_items = frozenset(payload.item_ids)
+            matching_rows = [
+                candidate
+                for candidate in db.query(OutfitFeedback).filter(
+                    OutfitFeedback.UserId == current_user.UserId
+                ).all()
+                if _parse_item_key(candidate.ItemKey) == target_items
+            ]
+            row = max(matching_rows, key=lambda candidate: candidate.FeedbackId, default=None)
+            for duplicate in matching_rows:
+                if duplicate is not row:
+                    db.delete(duplicate)
             liked = {"like": True, "dislike": False}.get(action)
             if liked is None:
                 if row is not None:
@@ -305,9 +508,15 @@ def save_feedback(
                 db.add(OutfitFeedback(
                     UserId=current_user.UserId, ItemKey=key, Liked=liked,
                     Occasion=(payload.occasion or None) and payload.occasion[:50],
+                    Template=payload.template,
+                    Style=payload.style,
                 ))
             else:
                 row.Liked = liked
+                row.ItemKey = key
+                row.Occasion = (payload.occasion or None) and payload.occasion[:50]
+                row.Template = payload.template
+                row.Style = payload.style
         db.commit()
     except SQLAlchemyError as exc:
         db.rollback()
@@ -322,6 +531,50 @@ def save_feedback(
     )
 
 
+@router.get("/recommendations/feedback", response_model=FeedbackStateResponse)
+def get_feedback_state(
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> FeedbackStateResponse:
+    owned_ids = {item.ItemId for item, _ in _user_items(db, current_user.UserId)}
+    latest = {}
+    for row in (
+        db.query(OutfitFeedback)
+        .filter(OutfitFeedback.UserId == current_user.UserId)
+        .order_by(OutfitFeedback.FeedbackId)
+        .all()
+    ):
+        item_ids = _parse_item_key(row.ItemKey)
+        if item_ids and item_ids <= owned_ids:
+            latest[("outfit", item_ids)] = FeedbackStateEntry(
+                item_ids=sorted(item_ids),
+                action="like" if row.Liked else "dislike",
+            )
+
+    from inference.recommendation import normalize_occasion
+
+    for row in (
+        db.query(OccasionFeedback)
+        .filter(OccasionFeedback.UserId == current_user.UserId)
+        .order_by(OccasionFeedback.FeedbackId)
+        .all()
+    ):
+        item_ids = _parse_item_key(row.ItemKey)
+        occasion = normalize_occasion(row.Occasion)
+        if not item_ids or item_ids - owned_ids or not occasion:
+            continue
+        key = ("occasion", occasion, item_ids)
+        if row.Suitable:
+            latest.pop(key, None)
+        else:
+            latest[key] = FeedbackStateEntry(
+                item_ids=sorted(item_ids),
+                action="not_for_occasion",
+                occasion=occasion,
+            )
+    return FeedbackStateResponse(feedback=list(latest.values()))
+
+
 @router.delete("/recommendations/feedback", status_code=status.HTTP_204_NO_CONTENT)
 def reset_feedback(
     db: Annotated[Session, Depends(get_db)],
@@ -329,6 +582,9 @@ def reset_feedback(
 ) -> None:
     db.query(OutfitFeedback).filter(OutfitFeedback.UserId == current_user.UserId).delete()
     db.query(OccasionFeedback).filter(OccasionFeedback.UserId == current_user.UserId).delete()
+    db.query(ItemPreferenceFeedback).filter(
+        ItemPreferenceFeedback.UserId == current_user.UserId
+    ).delete()
     db.commit()
 
 
@@ -346,18 +602,63 @@ async def match_inspiration_photo(
                 groups=[], suggested_outfit_item_ids=[],
                 message="Your wardrobe is empty. Add some clothes first.",
             )
-        from inference.clip_inference import ClipInferenceError, extract_clip_embeddings
-        from inference.color_inference import ColorInferenceError
+        from inference.clip_inference import ClipInferenceError, extract_text_embeddings
         from inference.recommendation import match_inspiration
+        from inference.inspiration_features import (
+            InspirationFeatureError,
+            extract_inspiration_features,
+        )
 
         try:
             items, _ = _wardrobe_items(rows)
             from ml_gate import run_heavy
 
-            query = (await run_heavy(extract_clip_embeddings, [query_path]))[0]
-        except (ClipInferenceError, ColorInferenceError) as exc:
+            inspiration = await run_heavy(extract_inspiration_features, query_path)
+            items = await run_heavy(
+                _inspiration_wardrobe_embeddings,
+                rows,
+                items,
+            )
+            query = inspiration.embeddings.get("whole")
+            if query is None:
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    "The inspiration photo did not contain a clear outfit. Try a photo with the full look visible.",
+                )
+            prompt_names = [
+                prompt for _, prompt in INSPIRATION_STYLE_PROMPTS
+            ]
+            prompt_vectors = await run_heavy(
+                extract_text_embeddings,
+                [*INSPIRATION_FORMALITY_PROMPTS, *prompt_names],
+            )
+            text_scores = np.asarray(prompt_vectors) @ (
+                query / max(float(np.linalg.norm(query)), 1e-12)
+            )
+            inspiration_formality = float(np.argmax(text_scores[:4]))
+            inspiration_style = INSPIRATION_STYLE_PROMPTS[
+                int(np.argmax(text_scores[4:]))
+            ][0]
+        except (ClipInferenceError, InspirationFeatureError) as exc:
             raise _ml_unavailable(exc) from exc
-        result = match_inspiration(query, items)
+        except MemoryError as exc:
+            raise _ml_unavailable(
+                ClipInferenceError("Not enough memory to analyze this inspiration photo.")
+            ) from exc
+        query_colors = inspiration.palettes.get("whole", ())
+        result = match_inspiration(
+            query,
+            items,
+            inspiration_color_hex=query_colors[0] if query_colors else None,
+            inspiration_color_hexes=query_colors,
+            inspiration_region_embeddings=inspiration.embeddings,
+            inspiration_region_palettes=inspiration.palettes,
+            inspiration_region_palette_weights=inspiration.palette_weights,
+            inspiration_silhouette=inspiration.silhouette,
+            inspiration_formality=inspiration_formality,
+            inspiration_style=inspiration_style,
+            feedback=_feedback_profile(db, current_user.UserId, items),
+        )
         has_close = any(group["has_close_match"] for group in result["groups"])
         message = "" if has_close else (
             "No close match in your wardrobe; showing the most similar alternatives."

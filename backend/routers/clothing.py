@@ -436,6 +436,20 @@ def _make_cutout(source_bytes: bytes) -> bytes | None:
         return None
 
 
+def _is_transparent_cutout(path: Path) -> bool:
+    from PIL import Image
+
+    try:
+        with Image.open(path) as image:
+            alpha = image.convert("RGBA").getchannel("A")
+            histogram = alpha.histogram()
+            pixels = sum(histogram)
+            transparent = sum(histogram[:255])
+            return pixels > 0 and transparent / pixels > 0.001 and histogram[255] > 0
+    except (OSError, ValueError):
+        return False
+
+
 @router.post(
     "/auto",
     response_model=AutoClothingResponse,
@@ -809,7 +823,7 @@ def get_clothing_cutout(
         source_bytes = source_path.read_bytes()
         source_hash = hashlib.sha256(source_bytes).hexdigest()
         cutout_path = CUTOUT_DIRECTORY / f"{item_id}-{source_hash}.png"
-        if not cutout_path.is_file():
+        if not _is_transparent_cutout(cutout_path):
             from rembg import remove
 
             isolated_image = remove(
@@ -850,7 +864,7 @@ def get_clothing_cutout(
         ) from exc
 
     crop_path = CUTOUT_DIRECTORY / f"{item_id}-{source_hash}-crop2.png"
-    if not crop_path.is_file():
+    if not _is_transparent_cutout(crop_path):
         try:
             import numpy as np
             from PIL import Image
@@ -871,7 +885,7 @@ def get_clothing_cutout(
                 alpha = cutout.getchannel("A").point(lambda value: 255 if value > 8 else 0)
                 box = alpha.getbbox()
                 if box:
-                    margin = int(0.02 * max(cutout.size))
+                    margin = max(1, int(0.02 * max(cutout.size)))
                     box = (
                         max(box[0] - margin, 0),
                         max(box[1] - margin, 0),

@@ -49,6 +49,14 @@ def ensure_columns(engine) -> None:
             "IF COL_LENGTH('dbo.ClothingItems', 'ModelLabel') IS NULL "
             "ALTER TABLE dbo.ClothingItems ADD ModelLabel nvarchar(50) NULL"
         ))
+        conn.execute(text(
+            "IF COL_LENGTH('dbo.OutfitFeedback', 'Template') IS NULL "
+            "ALTER TABLE dbo.OutfitFeedback ADD Template nvarchar(100) NULL"
+        ))
+        conn.execute(text(
+            "IF COL_LENGTH('dbo.OutfitFeedback', 'Style') IS NULL "
+            "ALTER TABLE dbo.OutfitFeedback ADD Style nvarchar(20) NULL"
+        ))
 
 
 def create_tables_and_seed() -> None:

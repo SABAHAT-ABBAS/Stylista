@@ -12,7 +12,7 @@ from inference.category_inference import resolve_categories  # noqa: E402
 from inference.outfit_editor import edit_outfit_with_instruction, parse_edit_instruction  # noqa: E402
 from inference.outfit_generator import generate_outfits_from_selection  # noqa: E402
 from inference.predictor import predict as real_lightgbm_predict  # noqa: E402
-from inference.recommendation import WardrobeItem  # noqa: E402
+from inference.recommendation import FeedbackProfile, WardrobeItem  # noqa: E402
 from inference.structural_validation import validate_outfit_structure  # noqa: E402
 
 
@@ -67,6 +67,51 @@ class SelectionOutfitGeneratorTests(unittest.TestCase):
             _item(9, "Accessories", "Gold Watch", "#C8A550", "gold", formality=1),
         ]
 
+    def test_disliked_generated_outfit_is_suppressed_when_alternatives_exist(self):
+        wardrobe = [
+            _item(1, "Tops", "Red Top", "#C81E28", "red"),
+            _item(2, "Bottoms", "Black Trousers", "#181818", "black"),
+            _item(3, "Bottoms", "White Trousers", "#F5F5F0", "white"),
+        ]
+        baseline = generate_outfits_from_selection(
+            [1], wardrobe, _fake_predict, max_results=5
+        )
+        self.assertEqual(2, len(baseline["outfits"]))
+        target = baseline["outfits"][0]
+        feedback = FeedbackProfile(disliked={frozenset(target["item_ids"])})
+
+        updated = generate_outfits_from_selection(
+            [1], wardrobe, _fake_predict, feedback=feedback, max_results=5
+        )
+        self.assertNotIn(
+            set(target["item_ids"]),
+            [set(outfit["item_ids"]) for outfit in updated["outfits"]],
+        )
+        self.assertNotEqual(
+            set(target["item_ids"]),
+            set(updated["outfits"][0]["item_ids"]),
+            "The exact disliked outfit should move below its neutral alternative.",
+        )
+        self.assertEqual(1, len(updated["outfits"]))
+
+    def test_selected_bare_pair_is_styled_with_available_shoes_and_accessories(self):
+        wardrobe = [
+            _item(1, "Tops", "Blue Shirt", "#284B8C", "blue"),
+            _item(2, "Bottoms", "Black Pants", "#181818", "black"),
+            _item(3, "Shoes", "White Sneakers", "#F5F5F0", "white"),
+            _item(4, "Bags", "Tan Tote", "#B88C5A", "brown"),
+            _item(5, "Accessories", "Gold Watch", "#C8A550", "gold"),
+        ]
+
+        result = generate_outfits_from_selection(
+            [1, 2], wardrobe, _fake_predict, max_results=6
+        )
+
+        outfits = result["outfits"]
+        self.assertTrue(any(3 in outfit["item_ids"] for outfit in outfits))
+        self.assertTrue(any(4 in outfit["item_ids"] or 5 in outfit["item_ids"] for outfit in outfits))
+        self.assertTrue(all({1, 2} <= set(outfit["item_ids"]) for outfit in outfits))
+
     def test_single_item_generates_multiple_diverse_complete_outfits(self):
         wardrobe = self._sample_wardrobe()
         result = generate_outfits_from_selection(
@@ -104,6 +149,30 @@ class SelectionOutfitGeneratorTests(unittest.TestCase):
 
         # Visually different outfits using different bottoms
         self.assertGreaterEqual(len(bottoms_used), 3)
+
+    def test_single_layer_selection_explores_five_tops_and_four_bottoms(self):
+        tops = [
+            _item(item_id, "Tops", f"Top {item_id}", "#224488", "blue")
+            for item_id in range(1, 6)
+        ]
+        bottoms = [
+            _item(item_id, "Bottoms", f"Bottom {item_id}", "#181818", "black")
+            for item_id in range(6, 10)
+        ]
+        jacket = _item(10, "Outerwear", "Light Jacket", "#F5F5F0", "white")
+        wardrobe = [*tops, *bottoms, jacket]
+
+        result = generate_outfits_from_selection(
+            [jacket.item_id], wardrobe, _fake_predict, max_results=6
+        )
+
+        top_ids = {item.item_id for item in tops}
+        bottom_ids = {item.item_id for item in bottoms}
+        used_ids = {
+            item_id for outfit in result["outfits"] for item_id in outfit["item_ids"]
+        }
+        self.assertEqual(top_ids, used_ids & top_ids)
+        self.assertEqual(bottom_ids, used_ids & bottom_ids)
 
     def test_single_item_missing_complements_explains_what_is_missing(self):
         wardrobe = [

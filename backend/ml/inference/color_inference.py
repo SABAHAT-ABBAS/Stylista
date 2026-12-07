@@ -108,6 +108,7 @@ def extract_dominant_color_records(
         records.append({
             "color_1_hex": colors[0]["hex"],
             "color_1_name": colors[0]["name"],
+            "color_palette_hexes": [color["hex"] for color in colors],
             "color_source": color_source,
             "color_warning": color_warning,
         })

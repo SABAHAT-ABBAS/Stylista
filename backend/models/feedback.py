@@ -19,6 +19,8 @@ class OutfitFeedback(Base):
     ItemKey = Column(String(400), nullable=False)
     Liked = Column(Boolean, nullable=False)
     Occasion = Column(String(50), nullable=True)
+    Template = Column(String(100), nullable=True)
+    Style = Column(String(20), nullable=True)
     CreatedAt = Column(DateTime, nullable=True, server_default=func.getdate())
 
 
@@ -40,4 +42,23 @@ class OccasionFeedback(Base):
     Template = Column(String(100), nullable=True)
     Style = Column(String(20), nullable=True)
     CategoryKey = Column(String(300), nullable=True)  # sorted resolved categories
+    CreatedAt = Column(DateTime, nullable=True, server_default=func.getdate())
+
+
+class ItemPreferenceFeedback(Base):
+    """A user's item-level dislike, optionally scoped to one occasion."""
+
+    __tablename__ = "ItemPreferenceFeedback"
+    __table_args__ = (
+        UniqueConstraint(
+            "UserId", "ItemId", "Occasion", name="UQ_ItemPreferenceFeedback_User_Item_Occasion"
+        ),
+        {"schema": "dbo"},
+    )
+
+    FeedbackId = Column(Integer, primary_key=True, autoincrement=True)
+    UserId = Column(Integer, nullable=False, index=True)
+    ItemId = Column(Integer, nullable=False)
+    Occasion = Column(String(50), nullable=True)
+    Disliked = Column(Boolean, nullable=False, default=True)
     CreatedAt = Column(DateTime, nullable=True, server_default=func.getdate())

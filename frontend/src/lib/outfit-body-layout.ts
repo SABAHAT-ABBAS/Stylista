@@ -41,8 +41,11 @@ const CATEGORY_SLOTS: Record<string, BodySlot> = {
   dupatta: 'dupatta',
   hijab: 'hijab',
   scarf: 'hijab',
+  scarves: 'hijab',
   bags: 'bag',
+  bag: 'bag',
   accessories: 'accessory',
+  accessory: 'accessory',
 };
 
 export function slotFor(item: ClothingItem): BodySlot {

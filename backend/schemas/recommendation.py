@@ -3,7 +3,12 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from schemas.clothing import ClothingItemResponse
-from schemas.outfit import OutfitOccasion
+from schemas.outfit import OutfitOccasion, normalize_occasion_alias
+
+
+class RecentlyShownOutfit(BaseModel):
+    item_ids: list[int] = Field(min_length=2, max_length=10)
+    style: str = Field(default="", max_length=40)
 
 
 class RecommendationRequest(BaseModel):
@@ -13,11 +18,16 @@ class RecommendationRequest(BaseModel):
     @field_validator("occasion")
     @classmethod
     def clean_occasion(cls, value: str | None) -> str | None:
-        cleaned = " ".join((value or "").split())
-        return cleaned or None
+        return normalize_occasion_alias(value)
 
-    max_results: int = Field(default=5, ge=1, le=20)
+    max_results: int = Field(default=20, ge=1, le=20)
     piece_counts: list[int] = Field(default_factory=lambda: [2, 3, 4])
+    recently_shown: list[RecentlyShownOutfit] = Field(
+        default_factory=list, max_length=1000
+    )
+    variation_seed: int | None = Field(
+        default=None, ge=0, le=9_007_199_254_740_991
+    )
 
     @field_validator("piece_counts")
     @classmethod
@@ -57,7 +67,10 @@ class RecommendationResponse(BaseModel):
     )
 
 
-FeedbackAction = Literal["like", "dislike", "clear", "not_for_occasion", "good_for_occasion"]
+FeedbackAction = Literal[
+    "like", "dislike", "clear", "not_for_occasion", "good_for_occasion",
+    "remove_item",
+]
 
 
 class FeedbackRequest(BaseModel):
@@ -67,8 +80,14 @@ class FeedbackRequest(BaseModel):
     )
     action: FeedbackAction | None = None
     occasion: str | None = Field(default=None, max_length=50)
+    item_id: int | None = Field(default=None, gt=0)
     template: str | None = Field(default=None, max_length=100)
     style: str | None = Field(default=None, max_length=20)
+
+    @field_validator("occasion")
+    @classmethod
+    def normalize_feedback_occasion(cls, value: str | None) -> str | None:
+        return normalize_occasion_alias(value)
 
     @model_validator(mode="after")
     def resolve_action(self) -> "FeedbackRequest":
@@ -80,6 +99,10 @@ class FeedbackRequest(BaseModel):
             self.occasion and self.occasion.strip()
         ):
             raise ValueError("Choose the occasion this feedback is about.")
+        if self.action == "remove_item" and self.item_id is None:
+            raise ValueError("Choose the item to remove from this suggestion.")
+        if self.action != "remove_item" and self.item_id is not None:
+            raise ValueError("item_id is only valid for item removal feedback.")
         return self
 
 
@@ -87,6 +110,16 @@ class FeedbackResponse(BaseModel):
     item_ids: list[int]
     liked: bool | None = None
     action: str = ""
+
+
+class FeedbackStateEntry(BaseModel):
+    item_ids: list[int]
+    action: Literal["like", "dislike", "not_for_occasion"]
+    occasion: str | None = None
+
+
+class FeedbackStateResponse(BaseModel):
+    feedback: list[FeedbackStateEntry]
 
 
 class InspirationMatch(BaseModel):

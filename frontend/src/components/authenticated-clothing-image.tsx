@@ -46,6 +46,7 @@ export function AuthenticatedClothingImage({
   token,
   style,
   preferCutout = false,
+  cutoutOnly = false,
   align,
   onAspectRatio,
 }: {
@@ -53,6 +54,7 @@ export function AuthenticatedClothingImage({
   token: string;
   style?: StyleProp<ViewStyle>;
   preferCutout?: boolean;
+  cutoutOnly?: boolean;
   /** Pin the garment to the top/bottom of its box (used by the on-body view). */
   align?: 'top' | 'bottom' | 'center';
   /** Reports the loaded photo's width / height. */
@@ -113,6 +115,10 @@ export function AuthenticatedClothingImage({
           if (active) {
             setCutoutFallback(true);
           }
+          if (cutoutOnly) {
+            if (active) setError('Cut-out unavailable');
+            return;
+          }
         }
 
         const cached = await downloadWithRetry(
@@ -138,7 +144,7 @@ export function AuthenticatedClothingImage({
     return () => {
       active = false;
     };
-  }, [item.ImagePath, item.ImageUrl, item.ItemId, preferCutout, token]);
+  }, [item.ImagePath, item.ImageUrl, item.ItemId, preferCutout, cutoutOnly, token]);
 
   const hasImage = Boolean(item.ImagePath || item.ImageUrl);
 

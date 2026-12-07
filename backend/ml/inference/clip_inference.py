@@ -5,7 +5,7 @@ from typing import Sequence
 import numpy as np
 import torch
 import torch.nn.functional as F
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 
 MODEL_NAME = "openai/clip-vit-base-patch32"
@@ -49,7 +49,11 @@ def _load_clip():
     return processor, model
 
 
-def extract_clip_embeddings(image_paths: Sequence[Path]) -> np.ndarray:
+def extract_clip_embeddings(
+    image_paths: Sequence[Path],
+    *,
+    preserve_frame: bool = False,
+) -> np.ndarray:
     if not image_paths:
         raise ClipInferenceError("At least one clothing image is required.")
 
@@ -57,15 +61,54 @@ def extract_clip_embeddings(image_paths: Sequence[Path]) -> np.ndarray:
     for image_path in image_paths:
         try:
             with Image.open(image_path) as source:
-                images.append(source.convert("RGB"))
+                images.append(ImageOps.exif_transpose(source).copy())
         except (OSError, UnidentifiedImageError) as exc:
             raise ClipInferenceError(
                 f"Invalid or unreadable clothing image: {image_path}"
             ) from exc
 
+    try:
+        return extract_clip_embeddings_from_images(
+            images,
+            preserve_frame=preserve_frame,
+        )
+    finally:
+        for image in images:
+            image.close()
+
+
+def extract_clip_embeddings_from_images(
+    images: Sequence[Image.Image],
+    *,
+    preserve_frame: bool = False,
+) -> np.ndarray:
+    if not images:
+        raise ClipInferenceError("At least one clothing image is required.")
+
+    rgb_images = []
+    for image in images:
+        rgba = image.convert("RGBA")
+        rgb = Image.new("RGB", rgba.size, "white")
+        alpha = rgba.getchannel("A")
+        try:
+            rgb.paste(rgba, mask=alpha)
+        finally:
+            alpha.close()
+            rgba.close()
+        if preserve_frame:
+            rgb.thumbnail((768, 768), Image.Resampling.LANCZOS)
+            side = max(rgb.size)
+            square = Image.new("RGB", (side, side), "white")
+            square.paste(
+                rgb,
+                ((side - rgb.width) // 2, (side - rgb.height) // 2),
+            )
+            rgb.close()
+            rgb = square
+        rgb_images.append(rgb)
     processor, model = _load_clip()
     try:
-        inputs = processor(images=images, return_tensors="pt")
+        inputs = processor(images=rgb_images, return_tensors="pt")
         with torch.no_grad():
             pooled = model.vision_model(
                 pixel_values=inputs["pixel_pixels"]
@@ -75,14 +118,18 @@ def extract_clip_embeddings(image_paths: Sequence[Path]) -> np.ndarray:
             features = model.visual_projection(pooled)
             features = F.normalize(features, p=2, dim=1)
         embeddings = features.cpu().numpy().astype(np.float32)
+    except MemoryError as exc:
+        raise ClipInferenceError(
+            "The image set is too large to analyze with the available memory."
+        ) from exc
     finally:
-        for image in images:
+        for image in rgb_images:
             image.close()
 
-    if embeddings.shape != (len(image_paths), EMBEDDING_DIMENSION):
+    if embeddings.shape != (len(images), EMBEDDING_DIMENSION):
         raise ClipInferenceError(
             f"CLIP returned shape {embeddings.shape}; "
-            f"expected ({len(image_paths)}, {EMBEDDING_DIMENSION})."
+            f"expected ({len(images)}, {EMBEDDING_DIMENSION})."
         )
     if not np.isfinite(embeddings).all():
         raise ClipInferenceError("CLIP returned non-finite embedding values.")

@@ -1,18 +1,21 @@
-"""Render the user's garment cut-outs as a clean, non-overlapping flat-lay grid."""
+"""Outfit board: a clean flat-lay collage of the user's own garments
+(Pinterest / Polyvore style). Pieces never have to line up with a body, so
+photos taken from different angles still look tidy together.
+
+Layout: the main pieces (top + bottom, or a dress) fill a large left column,
+smaller pieces (layer, hijab/dupatta, bag, shoes) stack in a right column.
+"""
 from __future__ import annotations
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageFilter
 
 from inference.outfit_composer import slot_for
 
 BOARD_W, BOARD_H = 900, 1200
 MARGIN = 44
 BACKGROUND = (246, 242, 236)
-CARD_BACKGROUND = (253, 251, 248)
-CARD_BORDER = (229, 220, 210)
-GRID_COLUMNS = 3
-GRID_GAP = 20
-MIN_CARD_HEIGHT = 280
+SIDE_ORDER = ["hijab", "dupatta", "layer", "accessory", "bag", "shoes"]
+SIDE_WEIGHT = {"layer": 3.0, "dupatta": 2.4, "hijab": 2.0, "accessory": 1.0, "bag": 1.5, "shoes": 1.2}
 MAX_UPSCALE = 2.5
 
 
@@ -26,6 +29,24 @@ def _fit(image: Image.Image, width: int, height: int) -> Image.Image:
     scale = min(width / image.width, height / image.height, MAX_UPSCALE)
     size = (max(1, int(image.width * scale)), max(1, int(image.height * scale)))
     return image.resize(size, Image.LANCZOS)
+
+
+def _paste(canvas: Image.Image, piece: Image.Image, box, valign: str = "center") -> None:
+    x0, y0, x1, y1 = box
+    fitted = _fit(piece, x1 - x0, y1 - y0)
+    x = x0 + (x1 - x0 - fitted.width) // 2
+    if valign == "bottom":
+        y = y1 - fitted.height
+    elif valign == "top":
+        y = y0
+    else:
+        y = y0 + (y1 - y0 - fitted.height) // 2
+    alpha = fitted.getchannel("A")
+    shadow = Image.new("RGBA", fitted.size, (60, 45, 35, 0))
+    shadow.putalpha(alpha.point(lambda v: int(v * 0.22)))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(10))
+    canvas.alpha_composite(shadow, (x + 6, y + 10))
+    canvas.alpha_composite(fitted, (x, y))
 
 
 def _wear_layer(top: Image.Image, layer: Image.Image) -> Image.Image:
@@ -64,79 +85,76 @@ def _wear_layer(top: Image.Image, layer: Image.Image) -> Image.Image:
     return worn
 
 
-def _grid_layout(count: int) -> tuple[int, list[tuple[int, int, int, int]]]:
-    if count <= 0:
-        return BOARD_H, []
-    columns = min(GRID_COLUMNS, count)
-    rows = (count + columns - 1) // columns
-    header_height = 72
-    grid_top = MARGIN + header_height
-    base_grid_height = BOARD_H - grid_top - MARGIN
-    card_height = max(
-        MIN_CARD_HEIGHT,
-        (base_grid_height - GRID_GAP * (rows - 1)) // rows,
-    )
-    canvas_height = grid_top + rows * card_height + (rows - 1) * GRID_GAP + MARGIN
-    usable_width = BOARD_W - 2 * MARGIN - GRID_GAP * (columns - 1)
-    card_width = usable_width // columns
-    boxes = []
-    for index in range(count):
-        column = index % columns
-        row = index // columns
-        row_count = min(columns, count - row * columns)
-        row_width = row_count * card_width + (row_count - 1) * GRID_GAP
-        row_left = (BOARD_W - row_width) // 2
-        x0 = row_left + column * (card_width + GRID_GAP)
-        y0 = grid_top + row * (card_height + GRID_GAP)
-        boxes.append((x0, y0, x0 + card_width, y0 + card_height))
-    return canvas_height, boxes
-
-
 def compose_board(pieces: list[tuple[str, Image.Image]]) -> Image.Image:
-    """Render every cut-out in its own non-overlapping flat-lay card."""
-    count = len(pieces)
-    if not count:
-        return Image.new("RGB", (BOARD_W, BOARD_H), BACKGROUND)
+    """Lay the main garments together and arrange accessories alongside them."""
+    canvas = Image.new("RGBA", (BOARD_W, BOARD_H), BACKGROUND + (255,))
+    tops, bottoms, bodies, side = [], [], [], []
+    for category, image in pieces:
+        slot = slot_for(category)
+        image = _tight(image)
+        if slot == "body":
+            bodies.append(image)
+        elif slot in ("top", "longTop"):
+            tops.append((slot, image))
+        elif slot == "bottom":
+            bottoms.append(image)
+        else:
+            side.append((slot, image))
 
-    canvas_height, boxes = _grid_layout(count)
-    canvas = Image.new("RGBA", (BOARD_W, canvas_height), BACKGROUND + (255,))
-    draw = ImageDraw.Draw(canvas)
-    font = ImageFont.load_default()
-    draw.text((MARGIN, 22), "STYLISTA  /  OUTFIT BOARD", fill=(67, 57, 48), font=font)
-    draw.text(
-        (BOARD_W - MARGIN, 22),
-        f"{count} PIECES",
-        fill=(130, 116, 102),
-        font=font,
-        anchor="ra",
-    )
+    main_body = bodies[0] if bodies else None
+    main_top = tops[0] if tops else None
+    main_bottom = bottoms[0] if bottoms else None
+    if main_body is not None:
+        side += [("layer", image) for _, image in tops]
+        side += [("accessory", image) for image in bottoms]
+        main_top = main_bottom = None
+    else:
+        side += [("layer", image) for _, image in tops[1:]]
+    layers = [image for slot, image in side if slot == "layer"]
+    if layers and (main_top is not None or main_body is not None):
+        side = [(slot, image) for slot, image in side if slot != "layer"]
+        layer, extra_layers = layers[0], layers[1:]
+        side += [("layer", image) for image in extra_layers]
+        if main_body is not None:
+            main_body = _wear_layer(main_body, layer)
+        else:
+            main_top = (main_top[0], _wear_layer(main_top[1], layer))
+    side += [("accessory", image) for image in bodies[1:]]
+    side += [("accessory", image) for image in bottoms[1:]]
+    if main_body is None and main_top is None and main_bottom is None and side:
+        slot, image = side.pop(0)
+        main_top = (slot, image)
 
-    for (category, source), (x0, y0, x1, y1) in zip(pieces, boxes):
-        card_width = x1 - x0
-        draw.rounded_rectangle(
-            (x0, y0, x1, y1),
-            radius=18,
-            fill=CARD_BACKGROUND,
-            outline=CARD_BORDER,
-            width=2,
-        )
-        image = _tight(source)
-        image_box = (x0 + 14, y0 + 14, x1 - 14, y1 - 48)
-        fitted = _fit(image, image_box[2] - image_box[0], image_box[3] - image_box[1])
-        image_x = image_box[0] + (image_box[2] - image_box[0] - fitted.width) // 2
-        image_y = image_box[1] + (image_box[3] - image_box[1] - fitted.height) // 2
-        canvas.alpha_composite(fitted, (image_x, image_y))
+    left, right = MARGIN, BOARD_W - MARGIN
+    if side:
+        right = int(BOARD_W * 0.62)
+    top_y, bottom_y = MARGIN, BOARD_H - MARGIN
 
-        label = " ".join(category.strip().split()).upper()
-        max_label_width = card_width - 28
-        while label and draw.textlength(label, font=font) > max_label_width:
-            label = label[:-2].rstrip() + "..."
-        draw.text(
-            ((x0 + x1) // 2, y1 - 31),
-            label or slot_for(category).upper(),
-            fill=(92, 78, 64),
-            font=font,
-            anchor="mm",
-        )
+    if side:
+        side.sort(key=lambda entry: SIDE_ORDER.index(entry[0]) if entry[0] in SIDE_ORDER else 3)
+        gap = 22
+        x0, x1 = right + 24, BOARD_W - MARGIN
+        weights = [SIDE_WEIGHT.get(slot, 1.2) for slot, _ in side]
+        usable = (bottom_y - top_y) - gap * (len(side) - 1)
+        y = top_y
+        for (slot, image), weight in zip(side, weights):
+            height = int(usable * weight / sum(weights))
+            _paste(canvas, image, (x0, y, x1, y + height))
+            y += height + gap
+
+    if main_body is not None:
+        _paste(canvas, main_body, (left, top_y, right, bottom_y))
+    else:
+        height = bottom_y - top_y
+        if main_top is not None and main_bottom is not None:
+            split = 0.50 if main_top[0] == "longTop" else 0.43
+            top_box = (left, top_y, right, top_y + int(height * split))
+            bottom_box = (left + 30, top_y + int(height * (split - 0.04)), right - 30, bottom_y)
+            _paste(canvas, main_bottom, bottom_box, valign="top")
+            _paste(canvas, main_top[1], top_box, valign="bottom")
+        elif main_top is not None:
+            _paste(canvas, main_top[1], (left, top_y, right, bottom_y))
+        elif main_bottom is not None:
+            _paste(canvas, main_bottom, (left, top_y, right, bottom_y))
 
     return canvas.convert("RGB")

@@ -44,6 +44,7 @@ const OCCASIONS: OutfitOccasion[] = [
   'Formal',
   'Party',
   'Wedding',
+  'Funeral',
   'Daily Wear',
   'Festive',
   'Travel',

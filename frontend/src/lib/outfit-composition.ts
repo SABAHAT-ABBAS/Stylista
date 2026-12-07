@@ -1,4 +1,94 @@
 import type { ClothingItem } from '@/lib/api';
+import { slotFor } from '@/lib/outfit-body-layout';
+
+export interface FlatLayPosition {
+  item: ClothingItem;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  zIndex: number;
+}
+
+export function layoutFlatLay(items: ClothingItem[]): FlatLayPosition[] {
+  const slots = items.map((item) => ({ item, slot: slotFor(item) }));
+  const body = slots.find((entry) => entry.slot === 'body');
+  const top = slots.find((entry) => entry.slot === 'top' || entry.slot === 'longTop');
+  const bottom = slots.find(
+    (entry) => entry.slot === 'bottom' || entry.slot === 'longBottom'
+  );
+  const primary = new Set(
+    [body, top, bottom].filter((entry) => entry).map((entry) => entry!.item.ItemId)
+  );
+  const side = slots.filter((entry) => !primary.has(entry.item.ItemId));
+  const positions: FlatLayPosition[] = [];
+
+  if (body) {
+    positions.push({
+      item: body.item,
+      left: 3,
+      top: 3,
+      width: 60,
+      height: 94,
+      zIndex: 1,
+    });
+  } else if (top && bottom) {
+    positions.push(
+      {
+        item: bottom.item,
+        left: 7,
+        top: 44,
+        width: 54,
+        height: 53,
+        zIndex: 1,
+      },
+      {
+        item: top.item,
+        left: 3,
+        top: 3,
+        width: 60,
+        height: 54,
+        zIndex: 2,
+      }
+    );
+  } else if (top || bottom) {
+    const main = top ?? bottom!;
+    positions.push({
+      item: main.item,
+      left: 3,
+      top: 3,
+      width: 60,
+      height: 94,
+      zIndex: 1,
+    });
+  }
+
+  if (positions.length === 0 && side.length > 0) {
+    const main = side.shift()!;
+    positions.push({
+      item: main.item,
+      left: 3,
+      top: 3,
+      width: 60,
+      height: 94,
+      zIndex: 1,
+    });
+  }
+
+  const sideHeight = 94 / Math.max(side.length, 1);
+  side.forEach(({ item }, index) => {
+    positions.push({
+      item,
+      left: 69,
+      top: 3 + sideHeight * index,
+      width: 28,
+      height: sideHeight,
+      zIndex: 3 + index,
+    });
+  });
+
+  return positions;
+}
 
 export interface OutfitComposition {
   dresses: ClothingItem[];

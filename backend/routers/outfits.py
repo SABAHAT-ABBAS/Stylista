@@ -351,7 +351,7 @@ def generate_outfits_for_selection(
             wardrobe_items,
             predict,
             occasion=payload.occasion,
-            feedback=_feedback_profile(db, current_user.UserId),
+            feedback=_feedback_profile(db, current_user.UserId, wardrobe_items),
             text_embedder=extract_text_embeddings,
             max_results=payload.max_results,
         )
@@ -415,7 +415,7 @@ def ai_edit_outfit(
             predict,
             locked_item_ids=locked_ids,
             occasion=payload.occasion,
-            feedback=_feedback_profile(db, current_user.UserId),
+            feedback=_feedback_profile(db, current_user.UserId, wardrobe_items),
         )
     except HTTPException:
         raise

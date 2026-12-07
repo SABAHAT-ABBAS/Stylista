@@ -84,9 +84,10 @@ def ask_stylist(
             items,
             predict,
             occasion=request.occasion,
-            feedback=_feedback_profile(db, current_user.UserId),
+            feedback=_feedback_profile(db, current_user.UserId, items),
             text_embedder=extract_text_embeddings,
             max_results=20,
+            strict_occasion=False,
         )
     except (ClipInferenceError, ColorInferenceError, PredictionError) as exc:
         raise _ml_unavailable(exc) from exc

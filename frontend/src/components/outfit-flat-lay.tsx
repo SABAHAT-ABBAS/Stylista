@@ -4,47 +4,13 @@ import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'rea
 
 import { AuthenticatedClothingImage } from '@/components/authenticated-clothing-image';
 import { authPalette } from '@/components/auth-ui';
+import { layoutFlatLay } from '@/lib/outfit-composition';
 import {
   createStyledLook,
   type ClothingItem,
 } from '@/lib/api';
 
 type PreviewMode = 'board' | 'mannequin';
-
-function FlatLayPiece({
-  item,
-  token,
-  height,
-  width,
-  compact,
-  scale,
-}: {
-  item: ClothingItem;
-  token: string;
-  height: number;
-  width: '100%' | '48%' | '56%' | '64%' | '32%';
-  compact: boolean;
-  scale: number;
-}) {
-  return (
-    <View style={[styles.piece, { width }, compact && styles.pieceCompact]}>
-      <View style={[styles.imageStage, { height }]}>
-        <AuthenticatedClothingImage
-          item={item}
-          token={token}
-          preferCutout={!compact}
-          style={[styles.image, { transform: [{ scale }] }]}
-        />
-      </View>
-      <Text numberOfLines={1} style={[styles.name, compact && styles.compactName]}>
-        {item.ItemName || item.CategoryName}
-      </Text>
-      <Text numberOfLines={1} style={styles.categoryLabel}>
-        {item.CategoryName}
-      </Text>
-    </View>
-  );
-}
 
 // One Board flat-lay render at a time so local backend cutouts stay responsive.
 let styledLookQueue: Promise<unknown> = Promise.resolve();
@@ -85,6 +51,7 @@ export function OutfitFlatLay({
   const [boardUri, setBoardUri] = useState<string | null>(null);
   const [boardKey, setBoardKey] = useState('');
   const [boardFailedKey, setBoardFailedKey] = useState('');
+  const [retryCount, setRetryCount] = useState(0);
   const [view, setView] = useState<PreviewMode>('board');
 
   const itemsKey = items
@@ -129,15 +96,10 @@ export function OutfitFlatLay({
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, itemsKey, view]);
+  }, [token, itemsKey, retryCount, view]);
 
-  const boardRows = Math.max(1, Math.ceil(items.length / 3));
-  const boardCardHeight = Math.max(
-    280,
-    Math.floor((1040 - 20 * (boardRows - 1)) / boardRows),
-  );
-  const boardHeight = 116 + boardRows * boardCardHeight + 20 * (boardRows - 1) + 44;
-  const boardAspectRatio = 900 / boardHeight;
+  const boardAspectRatio = 900 / 1200;
+  const localLayout = layoutFlatLay(items);
 
   return (
     <View style={[styles.canvas, compact && styles.canvasCompact]}>
@@ -177,25 +139,41 @@ export function OutfitFlatLay({
                 ]}
               />
             ) : null}
-            <View
-              style={[
-                styles.fallbackGrid,
-                (boardReady || showPreviousBoard) && styles.hidden,
-                boardLoading && styles.dimmed,
-              ]}
-            >
-              {items.map((item) => (
-                <FlatLayPiece
-                  compact={compact}
-                  height={compact ? 72 : 116}
-                  item={item}
-                  key={item.ItemId}
-                  scale={sizeAdjustments[item.ItemId] ?? 1}
-                  token={token}
-                  width="32%"
-                />
-              ))}
-            </View>
+            {!boardReady && !showPreviousBoard ? (
+              <View
+                accessibilityLabel="Local flat-lay outfit preview"
+                style={[
+                  styles.localBoard,
+                  { aspectRatio: boardAspectRatio },
+                  boardLoading && styles.dimmed,
+                ]}
+              >
+                {localLayout.map((position) => (
+                  <View
+                    key={position.item.ItemId}
+                    style={[
+                      styles.localPiece,
+                      {
+                        left: `${position.left}%`,
+                        top: `${position.top}%`,
+                        width: `${position.width}%`,
+                        height: `${position.height}%`,
+                        zIndex: position.zIndex,
+                        transform: [{ scale: sizeAdjustments[position.item.ItemId] ?? 1 }],
+                      },
+                    ]}
+                  >
+                    <AuthenticatedClothingImage
+                      cutoutOnly
+                      item={position.item}
+                      preferCutout
+                      style={styles.localImage}
+                      token={token}
+                    />
+                  </View>
+                ))}
+              </View>
+            ) : null}
             {boardLoading ? (
               <View
                 accessibilityLiveRegion="polite"
@@ -217,12 +195,26 @@ export function OutfitFlatLay({
               </View>
             ) : null}
           </View>
-          {!compact && !boardLoading ? (
-            <Text style={styles.caption}>
-              {boardFailed
-                ? 'Could not style this board right now, so this is a quick preview. Try again later.'
-                : `${items.length} ${items.length === 1 ? 'piece' : 'pieces'} from your wardrobe`}
-            </Text>
+          {!boardLoading && (boardFailed || !compact) ? (
+            <View style={styles.captionContainer}>
+              <Text style={[styles.caption, compact && styles.compactCaption]}>
+                {boardFailed
+                  ? 'Could not render the saved board. Showing a local flat-lay preview.'
+                  : `${items.length} ${items.length === 1 ? 'piece' : 'pieces'} from your wardrobe`}
+              </Text>
+              {boardFailed ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setBoardFailedKey('');
+                    setRetryCount((count) => count + 1);
+                  }}
+                  style={styles.retryButton}
+                >
+                  <Text style={styles.retryText}>Try board again</Text>
+                </Pressable>
+              ) : null}
+            </View>
           ) : null}
         </View>
       ) : (
@@ -280,9 +272,6 @@ const styles = StyleSheet.create({
   composition: {
     alignItems: 'center',
     width: '100%',
-  },
-  hidden: {
-    display: 'none',
   },
   stage: {
     alignItems: 'center',
@@ -366,6 +355,23 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     width: '100%',
   },
+  localBoard: {
+    backgroundColor: '#F6F2EC',
+    borderRadius: 18,
+    overflow: 'hidden',
+    position: 'relative',
+    width: '100%',
+  },
+  localPiece: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'absolute',
+  },
+  localImage: {
+    backgroundColor: 'transparent',
+    height: '100%',
+    width: '100%',
+  },
   viewToggle: {
     backgroundColor: 'rgba(255,255,255,0.7)',
     borderRadius: 14,
@@ -388,57 +394,27 @@ const styles = StyleSheet.create({
   viewChipTextActive: {
     color: '#FFFFFF',
   },
-  fallbackGrid: {
-    alignItems: 'stretch',
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    rowGap: 10,
-    width: '100%',
-  },
-  piece: {
-    alignItems: 'center',
-    backgroundColor: '#FDFBF8',
-    borderColor: '#E5DCD2',
-    borderRadius: 12,
-    borderWidth: 1,
-    justifyContent: 'center',
-    overflow: 'hidden',
-    paddingHorizontal: 6,
-    paddingVertical: 6,
-  },
-  pieceCompact: {
-    paddingHorizontal: 1,
-  },
-  imageStage: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'visible',
-    width: '100%',
-  },
-  image: {
-    height: '100%',
-    width: '100%',
-  },
-  name: {
-    color: authPalette.charcoal,
-    fontSize: 10,
-    fontWeight: '500',
-    marginTop: 2,
-    maxWidth: '100%',
-  },
-  compactName: {
-    fontSize: 8,
-  },
-  categoryLabel: {
-    color: authPalette.muted,
-    fontSize: 8,
-    marginTop: 1,
-  },
   caption: {
     color: authPalette.muted,
     fontSize: 10,
     marginTop: 7,
     textAlign: 'center',
+  },
+  captionContainer: {
+    alignItems: 'center',
+    marginTop: 7,
+  },
+  compactCaption: {
+    fontSize: 8,
+  },
+  retryButton: {
+    marginTop: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  retryText: {
+    color: authPalette.charcoal,
+    fontSize: 11,
+    fontWeight: '700',
   },
 });

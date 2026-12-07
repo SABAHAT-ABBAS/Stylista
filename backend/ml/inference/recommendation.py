@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from itertools import combinations, islice, product
+from math import ceil
+import random
 from typing import Callable, Iterable, Mapping, Sequence
 
 import numpy as np
@@ -22,7 +24,7 @@ from inference.structural_validation import validate_outfit_structure
 
 # Pieces that can be added on top of a complete base outfit.
 EXTRA_CATEGORIES = ("shoes", "outerwear", "scarves", "bags")
-MAX_CANDIDATES = 600
+MAX_CANDIDATES = 1200
 MAX_ITEM_REPEATS = 2
 
 OCCASION_PROMPTS: dict[str, str] = {
@@ -31,10 +33,17 @@ OCCASION_PROMPTS: dict[str, str] = {
     "Office": "a smart professional office outfit",
     "Formal": "an elegant formal outfit",
     "Party": "a stylish party outfit",
+    "Party/Event": "a stylish party or special-event outfit",
     "Wedding": "a festive embellished wedding outfit",
+    "Funeral": (
+        "a respectful funeral or condolence outfit with modest, understated "
+        "clothing in white, cream, black, charcoal, navy or muted neutrals; "
+        "not bridal, flashy partywear or neon"
+    ),
     "Daily Wear": "a simple everyday outfit",
     "Festive": "a festive traditional Pakistani outfit for Eid",
     "Travel": "a comfortable travel outfit",
+    "Work": "a smart professional work outfit",
     "Other": "a stylish outfit",
 }
 DESI_NAMES = frozenset(
@@ -45,15 +54,38 @@ DESI_OCCASION_WORDS = (
     "festive", "wedding", "eid", "mehndi", "mayun", "dholki", "shaadi", "shadi",
     "barat", "baraat", "walima", "nikah", "milad", "jummah", "jumma", "dawat",
 )
-CASUAL_OCCASION_WORDS = ("travel", "university", "uni", "college", "gym", "casual", "office", "work", "class")
+CASUAL_OCCASION_WORDS = ("travel", "university", "uni", "college", "gym", "casual", "class")
+FESTIVE_ITEM_CUES = (
+    "festive", "wedding", "bridal", "partywear", "party wear", "embroidered",
+    "embellished", "traditional", "ethnic", "formal", "occasionwear",
+    "occasion wear", "lehenga", "saree", "sherwani", "gown",
+)
+CASUAL_ITEM_CUES = (
+    "casual", "everyday", "daily wear", "basic", "jeans", "denim", "t shirt",
+    "tshirt", "tee", "sneaker", "trainer", "flip flop", "sports shoe",
+)
+DESI_CORE_CATEGORIES = frozenset({
+    "kurti", "kameez", "shalwar", "shalwar kameez", "dupatta", "lehenga",
+    "saree", "saree blouse", "gown", "sherwani", "kurta (men)",
+    "traditional wear", "palazzo",
+})
+FINISHING_CATEGORIES = frozenset({
+    "shoes", "khussa", "outerwear", "scarves", "scarf", "dupatta",
+    "bags", "bag", "accessories", "accessory", "hijab", "waistcoat",
+})
 
 
 def occasion_kind(occasion: str | None) -> str | None:
     """'desi' / 'casual' / None for built-in and custom (user-typed) occasions."""
     if not occasion:
         return None
-    text = occasion.lower()
-    if occasion in DESI_FRIENDLY_OCCASIONS or any(w in text for w in DESI_OCCASION_WORDS):
+    normalized_occasion = normalize_occasion(occasion) or occasion
+    if normalized_occasion == "Funeral":
+        return "formal"
+    text = normalized_occasion.lower()
+    if _normalize(occasion) in {_normalize(name) for name in DESI_FRIENDLY_OCCASIONS} or any(
+        w in text for w in DESI_OCCASION_WORDS
+    ):
         return "desi"
     if any(w in text for w in CASUAL_OCCASION_WORDS):
         return "casual"
@@ -89,11 +121,24 @@ class OccasionVote:
     category_key: str | None = None
 
 
+@dataclass(frozen=True)
+class PreferenceExample:
+    item_key: frozenset[int]
+    liked: bool
+    categories: frozenset[str] = frozenset()
+    colors: frozenset[str] = frozenset()
+    garment_styles: frozenset[str] = frozenset()
+    template: str | None = None
+    outfit_style: str | None = None
+
+
 @dataclass
 class FeedbackProfile:
     liked: set[frozenset[int]] = field(default_factory=set)
     disliked: set[frozenset[int]] = field(default_factory=set)
+    item_dislikes: set[int] = field(default_factory=set)
     occasion_votes: list[OccasionVote] = field(default_factory=list)
+    preference_examples: list[PreferenceExample] = field(default_factory=list)
 
     def item_affinity(self) -> dict[int, float]:
         affinity: dict[int, float] = {}
@@ -106,8 +151,94 @@ class FeedbackProfile:
         return affinity
 
 
+def preference_adjustment(
+    combo: Sequence[WardrobeItem],
+    template: str,
+    outfit_style: str,
+    resolved_categories: Sequence[str],
+    feedback: FeedbackProfile,
+) -> float:
+    """Return a bounded, gradual adjustment from similar past outfit feedback."""
+    item_dislike_penalty = -min(
+        0.6,
+        0.3 * sum(item.item_id in feedback.item_dislikes for item in combo),
+    )
+    examples = feedback.preference_examples
+    if not examples:
+        examples = [
+            *(PreferenceExample(key, True) for key in feedback.liked),
+            *(PreferenceExample(key, False) for key in feedback.disliked),
+        ]
+    if not examples:
+        return item_dislike_penalty
+
+    def normalized(values: Iterable[str | None]) -> frozenset[str]:
+        return frozenset(value for item in values if (value := _normalize(item or "")))
+
+    candidate_ids = frozenset(item.item_id for item in combo)
+    candidate_categories = normalized([
+        *resolved_categories,
+        *(item.category_name for item in combo),
+    ])
+    candidate_colors = normalized(
+        item.db_color or item.color_name or item.color_hex for item in combo
+    )
+    candidate_styles = normalized(item.style_name for item in combo)
+
+    def overlap(first: frozenset[str | int], second: frozenset[str | int]) -> float:
+        union = first | second
+        return len(first & second) / len(union) if union else 0.0
+
+    evidence = 0.0
+    exact_adjustment = 0.0
+    for example in examples:
+        if candidate_ids == example.item_key:
+            exact_adjustment = 0.28 if example.liked else -0.30
+        similarity = (
+            0.35 * overlap(candidate_ids, example.item_key)
+            + 0.20 * overlap(candidate_categories, example.categories)
+            + 0.18 * overlap(candidate_colors, example.colors)
+            + 0.10 * overlap(candidate_styles, example.garment_styles)
+            + 0.10 * (
+                float(_normalize(template) == _normalize(example.template or ""))
+                if example.template else 0.0
+            )
+            + 0.07 * (
+                float(_normalize(outfit_style) == _normalize(example.outfit_style or ""))
+                if example.outfit_style else 0.0
+            )
+        )
+        evidence += similarity if example.liked else -similarity
+    return float(np.clip(
+        item_dislike_penalty + exact_adjustment + 0.15 * np.tanh(evidence / 1.5),
+        -0.6,
+        0.45,
+    ))
+
+
 def _normalize(name: str) -> str:
     return " ".join(str(name).strip().lower().replace("-", " ").split())
+
+
+def normalize_occasion(occasion: str | None) -> str | None:
+    cleaned = " ".join((occasion or "").split())
+    words = set(_normalize(cleaned.replace("/", " ")).split())
+    if words.intersection({"funeral", "condolence", "janaza", "janazah", "memorial"}):
+        return "Funeral"
+    canonical = {
+        "casual": "Casual",
+        "university": "University",
+        "office": "Office",
+        "formal": "Formal",
+        "party": "Party",
+        "party event": "Party/Event",
+        "wedding": "Wedding",
+        "daily wear": "Daily Wear",
+        "festive": "Festive",
+        "travel": "Travel",
+        "other": "Other",
+    }
+    return canonical.get(_normalize(cleaned), cleaned.casefold() or None)
 
 
 def _resolve(item: WardrobeItem) -> str | None:
@@ -159,6 +290,14 @@ _EXTRA_TEMPLATES = [
      "required": [("suit", ["suit_desi"])],
      "optional": [("dupatta", ["dupatta"]), ("shoes", ["w_shoes"])],
      "pref": {}, "ensemble": True, "key": ["dupatta"]},
+    {"name": "Lehenga + top (+ dupatta)", "style": "desi", "gender": "women",
+     "required": [("lehenga", ["lehenga"]), ("top", ["w_top"])],
+     "optional": [("dupatta", ["dupatta"]), ("shoes", ["w_shoes"])],
+     "pref": {}, "ensemble": True, "key": ["dupatta"]},
+    {"name": "Gown (+ finishing pieces)", "style": "desi", "gender": "women",
+     "required": [("gown", ["gown"])],
+     "optional": [("dupatta", ["dupatta"]), ("shoes", ["w_shoes"])],
+     "pref": {}, "ensemble": True, "key": []},
 ]
 
 
@@ -175,6 +314,9 @@ def _templates() -> list[dict]:
         if "shoes" not in slots:
             shoe = "m_shoes" if template["gender"] == "men" else "w_shoes"
             template["optional"].append(("shoes", [shoe]))
+        for slot, role in (("bag", "bag"), ("accessory", "accessory")):
+            if slot not in slots:
+                template["optional"].append((slot, [role]))
     return templates
 
 
@@ -223,7 +365,13 @@ def _is_valid(combo: Sequence[WardrobeItem]) -> bool:
     resolved = [_resolve(item) or "" for item in combo]
     labels = [item.label for item in combo]
     return validate_outfit_structure(
-        names, resolved, item_labels=labels, require_complete=True
+        names,
+        resolved,
+        item_labels=labels,
+        require_complete=True,
+        item_styles=[item.style_name for item in combo],
+        item_formality=[item.formality for item in combo],
+        model_labels=[item.model_label for item in combo],
     )["is_valid"]
 
 
@@ -260,6 +408,7 @@ def generate_candidates(
         seen.add(key)
         candidates.append({"template": template, "parts": dict(parts), "items": combo})
 
+    base_specs: list[tuple[dict, dict]] = []
     for template in _templates():
         required = [
             [entry for role in roles for entry in by_role.get(role, [])]
@@ -267,26 +416,44 @@ def generate_candidates(
         ]
         if any(not options for options in required):
             continue
-        for chosen in islice(product(*required), 400):
+        for chosen in islice(product(*required), MAX_CANDIDATES):
             parts = {slot: entry for (slot, _), entry in zip(template["required"], chosen)}
             _add(template, parts)
-            # Greedy optional pieces, as in the V4 recommender: add the best
-            # option for each slot if it does not lower the outfit score.
-            base, _, _ = score_outfit(parts, template)
-            for slot, roles in template["optional"]:
-                options = [entry for role in roles for entry in by_role.get(role, [])]
-                best, best_score = None, base - 0.015
-                for option in options:
-                    trial = {**parts, slot: option}
-                    score, _, _ = score_outfit(trial, template)
-                    if score > best_score and _is_valid(tuple(p["_item"] for p in trial.values())):
-                        best, best_score = option, score
-                if best is not None:
-                    parts = {**parts, slot: best}
-                    base = best_score
-                    _add(template, parts)
             if len(candidates) >= MAX_CANDIDATES:
                 return candidates, groups
+            base_specs.append((template, parts))
+
+    optional_bases: list[tuple[dict, dict, list[tuple[str, list[dict]]]]] = []
+    for template, parts in base_specs:
+        optional_options: list[tuple[str, list[dict]]] = []
+        for slot, roles in template["optional"]:
+            options = [entry for role in roles for entry in by_role.get(role, [])]
+            valid_options = []
+            for option in options:
+                trial = {**parts, slot: option}
+                if _is_valid(tuple(p["_item"] for p in trial.values())):
+                    valid_options.append(option)
+                    _add(template, trial)
+                if len(candidates) >= MAX_CANDIDATES:
+                    return candidates, groups
+            if valid_options:
+                optional_options.append((slot, valid_options))
+        optional_bases.append((template, parts, optional_options))
+
+    # Add pairs of compatible finishing pieces after every base and single-piece
+    # alternative has been considered, so optional variants cannot crowd out cores.
+    for template, parts, optional_options in optional_bases:
+        if len(parts) + 2 not in wanted:
+            continue
+        for (first_slot, first_options), (second_slot, second_options) in combinations(
+            optional_options, 2
+        ):
+            for first, second in product(first_options, second_options):
+                trial = {**parts, first_slot: first, second_slot: second}
+                if _is_valid(tuple(part["_item"] for part in trial.values())):
+                    _add(template, trial)
+                if len(candidates) >= MAX_CANDIDATES:
+                    return candidates, groups
     return candidates, groups
 
 
@@ -303,15 +470,298 @@ def missing_pieces_message(groups: Mapping[str, list[WardrobeItem]]) -> str:
 
 
 def _target_formality(occasion: str) -> float:
-    if occasion in OCCASION_FORMALITY:
-        return OCCASION_FORMALITY[occasion]
+    normalized = _normalize(normalize_occasion(occasion) or occasion)
+    if normalized in OCCASION_FORMALITY:
+        return OCCASION_FORMALITY[normalized]
+    if any(word in normalized for word in ("work", "office", "business", "interview")):
+        return 1.0
+    if any(word in normalized for word in ("party", "event", "celebration", "concert")):
+        return 1.5
+    if "travel" in normalized:
+        return 0.5
     kind = occasion_kind(occasion)
     return 2.0 if kind == "desi" else 0.0 if kind == "casual" else 1.0
 
 
+def _occasion_group(occasion: str | None) -> str | None:
+    normalized = _normalize(normalize_occasion(occasion) or "")
+    if normalized == "funeral":
+        return "funeral"
+    if any(word in normalized for word in (
+        "wedding", "festive", "eid", "mehndi", "mayun", "dholki", "shaadi",
+        "shadi", "barat", "baraat", "walima", "nikah",
+    )):
+        return "festive"
+    if any(word in normalized for word in (
+        "party", "event", "celebration", "concert",
+    )):
+        return "party"
+    if any(word in normalized for word in (
+        "formal", "work", "office", "business", "interview",
+    )):
+        return "formal"
+    if any(word in normalized for word in CASUAL_OCCASION_WORDS):
+        return "casual"
+    return None
+
+
+def _item_description(item: WardrobeItem) -> str:
+    return _normalize(" ".join(filter(None, (
+        item.category_name, item.label, item.model_label, item.style_name,
+    ))))
+
+
+def _has_item_cue(item: WardrobeItem, cues: Sequence[str]) -> bool:
+    description = _item_description(item)
+    return any(cue in description for cue in cues)
+
+
+def _is_festive_item(item: WardrobeItem) -> bool:
+    category = _normalize(item.category_name)
+    return (
+        item.formality >= 2
+        or _has_item_cue(item, FESTIVE_ITEM_CUES)
+        or (category in DESI_CORE_CATEGORIES and item.formality >= 1)
+    )
+
+
+def _is_formal_item(item: WardrobeItem) -> bool:
+    return item.formality >= 1 or _has_item_cue(
+        item,
+        ("formal", "business", "office", "professional", "dressy", *FESTIVE_ITEM_CUES),
+    )
+
+
+def _is_funeral_sober_item(item: WardrobeItem) -> bool:
+    description = _item_description(item)
+    if _resolve(item) in ("shoes", "khussa") and _is_casual_staple(item):
+        return False
+    category = _normalize(item.category_name)
+    if category == "lehenga" or item.formality >= 2 or item.busy >= 0.7:
+        return False
+    if any(cue in description for cue in (
+        "bridal", "wedding", "party", "festive", "occasionwear", "occasion wear",
+        "glitter", "sequins", "sequined", "embellished", "embroidered",
+        "sparkle", "neon", "fluorescent", "hot pink", "bright red", "lehenga",
+        "gown",
+    )):
+        return False
+
+    color_description = _normalize(" ".join(filter(None, (
+        item.color_name, item.db_color,
+    ))))
+    if any(cue in color_description for cue in ("red", "pink")) and item.formality >= 2:
+        return False
+
+    red, green, blue = _hex_rgb(item.color_hex)
+    high = max(red, green, blue) / 255.0
+    saturation = (
+        (max(red, green, blue) - min(red, green, blue)) / max(red, green, blue)
+        if max(red, green, blue)
+        else 0.0
+    )
+    if saturation >= 0.7 and high >= 0.62:
+        return False
+
+    sober_color_cues = (
+        "white", "off white", "ivory", "cream", "black", "charcoal", "navy",
+        "gray", "grey", "neutral", "beige", "taupe", "brown", "muted",
+    )
+    return saturation <= 0.32 or any(
+        cue in color_description for cue in sober_color_cues
+    )
+
+
+def _is_funeral_festive_item(item: WardrobeItem) -> bool:
+    if item.formality >= 2 or item.busy >= 0.7:
+        return True
+    category = _normalize(item.category_name)
+    if category == "lehenga":
+        return True
+    return _has_item_cue(item, (
+        "wedding", "bridal", "party", "festive", "occasionwear", "occasion wear",
+        "glitter", "sequins", "sequined", "embellished", "embroidered", "sparkle",
+        "neon", "fluorescent", "lehenga",
+    ))
+
+
+def funeral_style_adjustment(combo: Sequence[WardrobeItem]) -> float:
+    if not all(
+        _is_funeral_sober_item(item) and not _is_funeral_festive_item(item)
+        for item in combo
+    ):
+        return -0.8
+    core = [
+        item for item in combo
+        if _resolve(item) in ("tops", "bottoms", "all-body")
+    ]
+    return 0.3 if core and all(_is_formal_item(item) for item in core) else 0.1
+
+
+def _is_casual_staple(item: WardrobeItem) -> bool:
+    if _resolve(item) not in ("tops", "bottoms", "shoes", "khussa"):
+        return False
+    return _has_item_cue(item, CASUAL_ITEM_CUES)
+
+
+def _occasion_core_items(candidate: Mapping) -> list[WardrobeItem]:
+    core = [
+        item for item in candidate["items"]
+        if _resolve(item) in ("tops", "bottoms", "all-body")
+    ]
+    if not core:
+        core = [
+            item for item in candidate["items"]
+            if _resolve(item) == "outerwear"
+        ]
+    return core
+
+
+def _scope_candidates_to_occasion(
+    candidates: Sequence[dict],
+    occasion: str | None,
+    wardrobe_items: Sequence[WardrobeItem] = (),
+    *,
+    strict: bool = True,
+) -> list[dict]:
+    group = _occasion_group(occasion)
+    if not strict:
+        if group in ("festive", "party", "formal"):
+            matching = [
+                candidate for candidate in candidates
+                if (core := _occasion_core_items(candidate))
+                and all(item.formality >= 1 for item in core)
+            ]
+            if matching:
+                return matching
+            anchored = [
+                candidate for candidate in candidates
+                if any(item.formality >= 1 for item in _occasion_core_items(candidate))
+            ]
+            return anchored or list(candidates)
+        if group == "casual":
+            matching = [
+                candidate for candidate in candidates
+                if (core := _occasion_core_items(candidate))
+                and (
+                    all(item.formality == 0 for item in core)
+                    or (
+                        len(core) > 1
+                        and any(item.formality == 0 for item in core)
+                        and all(item.formality <= 1 for item in core)
+                    )
+                )
+            ]
+            if matching:
+                return matching
+            matching = [
+                candidate for candidate in candidates
+                if (core := _occasion_core_items(candidate))
+                and all(item.formality <= 1 for item in core)
+            ]
+            return matching or list(candidates)
+        return list(candidates)
+
+    if group in ("festive", "party", "formal"):
+        core_items = [
+            item
+            for item in (wardrobe_items or [
+                item for candidate in candidates
+                for item in _occasion_core_items(candidate)
+            ])
+            if _resolve(item) in ("tops", "bottoms", "all-body")
+        ]
+        has_occasion_items = any(
+            _is_formal_item(item)
+            for item in core_items
+        )
+        if not has_occasion_items:
+            return list(candidates)
+
+        def suits_event(candidate: dict) -> bool:
+            core = _occasion_core_items(candidate)
+            if not core or any(_is_casual_staple(item) for item in candidate["items"]):
+                return False
+            if not all(_is_formal_item(item) for item in core):
+                return False
+            return True
+
+        return [candidate for candidate in candidates if suits_event(candidate)]
+    if group == "funeral":
+        core_items = [
+            item
+            for item in (wardrobe_items or [
+                item for candidate in candidates
+                for item in _occasion_core_items(candidate)
+            ])
+            if _resolve(item) in ("tops", "bottoms", "all-body")
+        ]
+        has_sober_formal_options = any(
+            _is_funeral_sober_item(item)
+            and _is_formal_item(item)
+            and not _is_funeral_festive_item(item)
+            for item in core_items
+        )
+        has_sober_options = any(
+            _is_funeral_sober_item(item) and not _is_funeral_festive_item(item)
+            for item in core_items
+        )
+        if not has_sober_options:
+            return list(candidates)
+
+        def suits_funeral(candidate: dict) -> bool:
+            core = _occasion_core_items(candidate)
+            if not core or not all(_is_funeral_sober_item(item) for item in candidate["items"]):
+                return False
+            if any(_is_funeral_festive_item(item) for item in candidate["items"]):
+                return False
+            return not has_sober_formal_options or all(
+                _is_formal_item(item) for item in core
+            )
+
+        return [candidate for candidate in candidates if suits_funeral(candidate)]
+    if group == "casual":
+        core_items = [
+            item
+            for item in (wardrobe_items or [
+                item for candidate in candidates
+                for item in _occasion_core_items(candidate)
+            ])
+            if _resolve(item) in ("tops", "bottoms", "all-body")
+        ]
+        has_casual_items = any(
+            item.formality == 0 or _is_casual_staple(item)
+            for item in core_items
+        )
+        if not has_casual_items:
+            return [
+                candidate for candidate in candidates
+                if (core := _occasion_core_items(candidate))
+                and all(item.formality <= 1 for item in core)
+                and not any(_is_festive_item(item) for item in candidate["items"])
+            ]
+        return [
+            candidate for candidate in candidates
+            if (core := _occasion_core_items(candidate))
+            and (
+                all(item.formality == 0 for item in core)
+                or (
+                    len(core) > 1
+                    and any(item.formality == 0 for item in core)
+                    and all(item.formality <= 1 for item in core)
+                )
+            )
+            and not any(_is_festive_item(item) for item in core)
+            and not any(_is_festive_item(item) for item in candidate["items"])
+        ]
+    return list(candidates)
+
+
 OCCASION_FORMALITY: dict[str, float] = {
-    "Casual": 0, "University": 0, "Daily Wear": 0, "Travel": 0,
-    "Office": 1, "Formal": 1.5, "Party": 1.5, "Festive": 2, "Wedding": 2.5, "Other": 1,
+    "casual": 0, "university": 0, "daily wear": 0, "travel": 0.5,
+    "office": 1, "work": 1, "formal": 1.5, "party": 1.5,
+    "party/event": 1.5, "event": 1.5, "festive": 2, "wedding": 2.5,
+    "funeral": 1, "other": 1,
 }
 
 
@@ -323,9 +773,16 @@ def _occasion_scores(
     """Relative occasion fit in [-1, 1] per combo (0 when no occasion)."""
     if not occasion or not combos:
         return np.zeros(len(combos))
+    normalized_occasion = normalize_occasion(occasion) or occasion
     scores = np.zeros(len(combos))
     if text_embedder is not None:
-        prompt = OCCASION_PROMPTS.get(occasion, f"an outfit for {occasion}")
+        prompt = next(
+            (
+                value for name, value in OCCASION_PROMPTS.items()
+                if _normalize(name) == _normalize(normalized_occasion)
+            ),
+            f"an outfit for {normalized_occasion}",
+        )
         text = text_embedder([prompt])[0]
         sims = []
         for combo in combos:
@@ -336,7 +793,7 @@ def _occasion_scores(
         spread = float(sims_arr.max() - sims_arr.min())
         if spread > 1e-6:
             scores += 0.5 * ((sims_arr - sims_arr.min()) / spread * 2 - 1)
-    target = _target_formality(occasion)
+    target = _target_formality(normalized_occasion)
     for index, combo in enumerate(combos):
         level = float(np.mean([item.formality for item in combo]))
         scores[index] += 0.5 * (1 - min(abs(level - target), 2) )
@@ -357,7 +814,7 @@ def _occasion_learning(
         return 0.0, False
     adjustment = 0.0
     for vote in votes:
-        if vote.occasion.lower() != occasion.lower():
+        if normalize_occasion(vote.occasion) != normalize_occasion(occasion):
             continue
         if vote.item_key == candidate_key:
             if not vote.suitable:
@@ -382,28 +839,29 @@ def recommend_outfits(
     occasion: str | None = None,
     feedback: FeedbackProfile | None = None,
     text_embedder: Callable[[Sequence[str]], np.ndarray] | None = None,
-    max_results: int = 5,
+    max_results: int = 20,
     piece_counts: Iterable[int] = (2, 3, 4),
+    recently_shown: Sequence[Mapping[str, object]] = (),
+    variation_seed: int | None = None,
+    strict_occasion: bool = True,
 ) -> dict:
     from inference.stylista_recommender import score_outfit
 
     feedback = feedback or FeedbackProfile()
     candidates, groups = generate_candidates(items, piece_counts)
-    candidates = [
-        candidate
-        for candidate in candidates
-        if frozenset(item.item_id for item in candidate["items"]) not in feedback.disliked
-    ]
+    generated_candidate_count = len(candidates)
     if not candidates:
         message = missing_pieces_message(groups) or (
-            "No new valid combinations are available. Add more clothes or "
-            "reset your dislikes."
+            "No valid combinations are available. Add more clothes to create "
+            "additional outfit options."
         )
         return {"recommendations": [], "message": message, "candidates_checked": 0}
 
+    candidates = _scope_candidates_to_occasion(
+        candidates, occasion, items, strict=strict_occasion
+    )
     combos = [candidate["items"] for candidate in candidates]
     occasion_fit = _occasion_scores(combos, occasion, text_embedder)
-    affinity = feedback.item_affinity()
     kind = occasion_kind(occasion)
     has_desi_option = any(c["template"]["style"] == "desi" for c in candidates)
 
@@ -421,9 +879,12 @@ def recommend_outfits(
         prediction = predict_fn(features)
         probability = float(prediction["score"])
         key = frozenset(item.item_id for item in combo)
-        feedback_bonus = 0.15 if key in feedback.liked else 0.0
-        feedback_bonus += float(
-            np.clip(sum(affinity.get(item.item_id, 0.0) for item in combo) * 0.04, -0.2, 0.2)
+        preference_score = preference_adjustment(
+            combo,
+            template["name"],
+            template["style"],
+            resolved,
+            feedback,
         )
         style = template["style"]
         learned, excluded = _occasion_learning(
@@ -435,21 +896,37 @@ def recommend_outfits(
         dress_code = 0.0
         if kind == "desi" and has_desi_option:
             dress_code = 0.2 if style == "desi" else -0.4 if style == "western" else 0.0
+        festive_bonus = (
+            0.12
+            if _occasion_group(occasion) in ("festive", "party")
+            and any(word in _normalize(occasion or "") for word in ("wedding", "festive", "eid", "mehndi"))
+            and any(item.formality >= 2 for item in _occasion_core_items(candidate))
+            else 0.0
+        )
+        funeral_bonus = (
+            funeral_style_adjustment(combo)
+            if normalize_occasion(occasion) == "Funeral"
+            else 0.0
+        )
         rank = (
             0.5 * rule_score
             + 0.2 * probability
             + 0.35 * float(occasion_fit[index])
             + dress_code
+            + festive_bonus
+            + funeral_bonus
             + learned
-            + feedback_bonus
+            + preference_score
         )
         reasons = [reason[0].upper() + reason[1:] + "." for reason in rule_reasons[:3]]
         if prediction["compatibility_class"] == 1:
             reasons.append("Compatibility model predicts these pieces work together.")
         if occasion and occasion_fit[index] > 0.3:
             reasons.append(f"Looks like a good fit for {occasion}.")
-        if feedback_bonus > 0:
-            reasons.append("Matches outfits you liked before.")
+        if preference_score > 0.025:
+            reasons.append("Aligned with preferences learned from your feedback.")
+        elif preference_score < -0.025:
+            reasons.append("Your previous feedback lowers this match.")
         if learned > 0.05:
             reasons.append(f"Similar to looks you picked for {occasion}.")
         scored.append({
@@ -463,18 +940,14 @@ def recommend_outfits(
             "model_probability": probability,
             "rule_score": float(rule_score),
             "category_key": category_key(resolved),
-            "look_signature": tuple(sorted(
-                (
-                    str(item.item_id) if i == 0
-                    else f"{item.category_name}:{item.color_name or item.color_hex[:3]}"
-                    for i, item in enumerate(combo)
-                ),
-            )),
             "rank_score": rank,
             "reasons": reasons,
         })
 
-    if kind == "desi" and any(e["style"] != "western" for e in scored):
+    is_wedding = "wedding" in _normalize(occasion or "")
+    if kind == "desi" and not is_wedding and any(
+        e["style"] != "western" for e in scored
+    ):
         scored = [e for e in scored if e["style"] != "western"]
     if not scored:
         return {
@@ -483,46 +956,204 @@ def recommend_outfits(
                 f"You've ruled out every current combination for {occasion}. "
                 "Add more clothes or reset your feedback."
             ),
-            "candidates_checked": len(candidates),
+            "candidates_checked": generated_candidate_count,
         }
-    scored.sort(key=lambda entry: entry["rank_score"], reverse=True)
+
+    unique_scored: dict[frozenset[int], dict] = {}
+    for entry in scored:
+        key = frozenset(entry["item_ids"])
+        existing = unique_scored.get(key)
+        if existing is None or entry["rank_score"] > existing["rank_score"]:
+            unique_scored[key] = entry
+    scored = list(unique_scored.values())
+    variation_scores: dict[frozenset[int], float] = {}
+    if variation_seed is not None:
+        variation_random = random.Random(variation_seed)
+        variation_scores = {
+            frozenset(entry["item_ids"]): variation_random.random()
+            for entry in scored
+        }
+
+    alternatives = [
+        entry for entry in scored
+        if frozenset(entry["item_ids"]) not in feedback.disliked
+    ]
+    if alternatives:
+        scored = alternatives
+
+    def core_key(entry: dict) -> frozenset[int]:
+        return frozenset(
+            item_id
+            for item_id, category in zip(entry["item_ids"], entry["categories"])
+            if category in ("tops", "bottoms", "all-body")
+        ) or frozenset(entry["item_ids"])
+
+    item_category = {item.item_id: _resolve(item) for item in items}
+    recent_by_items: dict[frozenset[int], str] = {}
+    recent_core_keys: set[frozenset[int]] = set()
+    for shown in recently_shown:
+        item_ids = frozenset(int(item_id) for item_id in shown["item_ids"])
+        if not item_ids:
+            continue
+        recent_by_items[item_ids] = str(shown.get("style") or "")
+        core = frozenset(
+            item_id
+            for item_id in item_ids
+            if item_category.get(item_id) in ("tops", "bottoms", "all-body")
+        )
+        recent_core_keys.add(core or item_ids)
+
+    if recent_by_items:
+        fresh_cores = [
+            entry for entry in scored
+            if core_key(entry) not in recent_core_keys
+        ]
+        if fresh_cores:
+            scored = fresh_cores
+        else:
+            recent_item_keys = set(recent_by_items)
+            fresh_outfits = [
+                entry for entry in scored
+                if frozenset(entry["item_ids"]) not in recent_item_keys
+            ]
+            if fresh_outfits:
+                scored = fresh_outfits
+
+    style_usage: dict[str, int] = {}
+    for style in recent_by_items.values():
+        if style:
+            style_usage[style] = style_usage.get(style, 0) + 1
+
     picked: list[dict] = []
     usage: dict[int, int] = {}
-    for entry in scored:
-        if any(usage.get(item_id, 0) >= MAX_ITEM_REPEATS for item_id in entry["item_ids"]):
-            continue
-        if sum(p["template"] == entry["template"] for p in picked) >= 2:
-            continue
-        if entry["look_signature"] in {p["look_signature"] for p in picked}:
-            continue  # e.g. the same kurti with two near-identical black jeans
+    limit = max(1, max_results)
+    item_reuse_limits = {
+        item.item_id: (
+            limit
+            if category in FINISHING_CATEGORIES
+            else max(MAX_ITEM_REPEATS, ceil(limit / len(category_items)))
+        )
+        for category, category_items in groups.items()
+        for item in category_items
+    }
+    picked_keys: set[frozenset[int]] = set()
+    picked_cores: set[frozenset[int]] = set()
+    category_by_item = {
+        item.item_id: category
+        for category, category_items in groups.items()
+        for item in category_items
+    }
+    shoe_cores = {
+        core_key(entry)
+        for entry in scored
+        if any(category in ("shoes", "khussa") for category in entry["categories"])
+    }
+    accessory_cores = {
+        core_key(entry)
+        for entry in scored
+        if any(category in FINISHING_CATEGORIES for category in entry["categories"])
+    }
+
+    def can_pick(entry: dict) -> bool:
+        key = frozenset(entry["item_ids"])
+        core = core_key(entry)
+        return not (
+            key in picked_keys
+            or core in picked_cores
+            or any(
+                usage.get(item_id, 0) >= item_reuse_limits[item_id]
+                for item_id in entry["item_ids"]
+            )
+        )
+
+    def try_pick(entry: dict) -> None:
+        key = frozenset(entry["item_ids"])
+        core = core_key(entry)
         picked.append(entry)
+        picked_keys.add(key)
+        picked_cores.add(core)
         for item_id in entry["item_ids"]:
             usage[item_id] = usage.get(item_id, 0) + 1
-        if len(picked) >= max_results:
-            break
-    if len(picked) < max_results:
-        chosen = {tuple(entry["item_ids"]) for entry in picked}
-        for entry in scored:
-            if len(picked) >= max_results:
-                break
-            signatures = {p["look_signature"] for p in picked}
-            if (
-                tuple(entry["item_ids"]) not in chosen
-                and entry["look_signature"] not in signatures
-                and entry["rank_score"] > 0
-            ):
-                picked.append(entry)
-                chosen.add(tuple(entry["item_ids"]))
+        style = entry["style"]
+        style_usage[style] = style_usage.get(style, 0) + 1
 
-    for entry in picked:
-        entry.pop("look_signature", None)
+    def pick_with_exposure_balance() -> None:
+        while len(picked) < limit:
+            eligible = [
+                entry for entry in scored
+                if can_pick(entry)
+            ]
+            if not eligible:
+                return
+
+            def priority(entry: dict) -> tuple[float, ...]:
+                core_ids = [
+                    item_id for item_id, category in zip(
+                        entry["item_ids"], entry["categories"]
+                    )
+                    if category in ("tops", "bottoms", "all-body")
+                ]
+                if not core_ids:
+                    core_ids = list(core_key(entry))
+                exposures = [
+                    (usage.get(item_id, 0) + 1)
+                    / max(1, len(groups.get(category_by_item.get(item_id, ""), ())))
+                    for item_id in core_ids
+                ]
+                unseen = sum(usage.get(item_id, 0) == 0 for item_id in core_ids)
+                entry_core = core_key(entry)
+                categories = set(entry["categories"])
+                shoe_gap = float(
+                    entry_core in shoe_cores
+                    and not categories.intersection(("shoes", "khussa"))
+                )
+                accessory_gap = float(
+                    entry_core in accessory_cores
+                    and not categories.intersection(FINISHING_CATEGORIES - {"shoes", "khussa"})
+                )
+                finishing_count = sum(
+                    category in FINISHING_CATEGORIES for category in categories
+                )
+                finishing_items = [
+                    item_id for item_id, category in zip(
+                        entry["item_ids"], entry["categories"]
+                    )
+                    if category in FINISHING_CATEGORIES
+                ]
+                unseen_finishing = sum(
+                    usage.get(item_id, 0) == 0 for item_id in finishing_items
+                )
+                finishing_exposures = [
+                    (usage.get(item_id, 0) + 1)
+                    / max(1, len(groups.get(category_by_item.get(item_id, ""), ())))
+                    for item_id in finishing_items
+                ]
+                return (
+                    shoe_gap,
+                    accessory_gap,
+                    -float(finishing_count),
+                    -float(unseen_finishing),
+                    max(finishing_exposures, default=0.0),
+                    sum(finishing_exposures),
+                    -float(unseen),
+                    float(style_usage.get(entry["style"], 0)),
+                    max(exposures, default=0.0),
+                    sum(exposures),
+                    -float(entry["rank_score"]),
+                    -variation_scores.get(frozenset(entry["item_ids"]), 0.0),
+                )
+
+            try_pick(min(eligible, key=priority))
+
+    pick_with_exposure_balance()
+
     message = ""
-    if kind == "desi" and len(picked) < max_results:
+    if kind == "desi" and len(picked) < limit:
         message = f"Add more desi pieces (shalwar, dupatta, khussa…) for more {occasion} options."
     return {
         "recommendations": picked,
         "message": message,
-        "candidates_checked": len(candidates),
+        "candidates_checked": generated_candidate_count,
     }
 
 
@@ -530,21 +1161,147 @@ def match_inspiration(
     inspiration_embedding: np.ndarray,
     items: Sequence[WardrobeItem],
     *,
+    inspiration_color_hex: str | None = None,
+    inspiration_color_hexes: Sequence[str] = (),
+    inspiration_region_embeddings: Mapping[str, np.ndarray] | None = None,
+    inspiration_region_palettes: Mapping[str, Sequence[str]] | None = None,
+    inspiration_region_palette_weights: Mapping[str, Sequence[float]] | None = None,
+    inspiration_silhouette: str = "unknown",
+    inspiration_formality: float | None = None,
+    inspiration_style: str | None = None,
+    feedback: FeedbackProfile | None = None,
     per_category: int = 3,
     close_match_threshold: float = 0.80,
 ) -> dict:
-    """Rank wardrobe items by visual similarity to an inspiration photo.
-
-    Similarity is CLIP cosine similarity: it reflects overall look (colour,
-    shape, style), not exact brand, fabric or texture.
-    """
+    """Rank pieces and structurally valid outfits against an inspiration look."""
     query = inspiration_embedding / max(float(np.linalg.norm(inspiration_embedding)), 1e-12)
+    region_embeddings = {
+        name: embedding / max(float(np.linalg.norm(embedding)), 1e-12)
+        for name, embedding in (inspiration_region_embeddings or {}).items()
+    }
+    region_palettes = inspiration_region_palettes or {}
+    region_palette_weights = inspiration_region_palette_weights or {}
+    palette = list(dict.fromkeys(
+        color for color in [*inspiration_color_hexes, inspiration_color_hex]
+        if color
+    ))
+
+    def lab(hex_color: str) -> tuple[float, float, float]:
+        red, green, blue = (channel / 255.0 for channel in _hex_rgb(hex_color))
+
+        def linear(channel: float) -> float:
+            return ((channel + 0.055) / 1.055) ** 2.4 if channel > 0.04045 else channel / 12.92
+
+        red, green, blue = linear(red), linear(green), linear(blue)
+        x = (0.4124564 * red + 0.3575761 * green + 0.1804375 * blue) / 0.95047
+        y = 0.2126729 * red + 0.7151522 * green + 0.0721750 * blue
+        z = (0.0193339 * red + 0.1191920 * green + 0.9503041 * blue) / 1.08883
+
+        def pivot(value: float) -> float:
+            return value ** (1 / 3) if value > 0.008856 else 7.787 * value + 16 / 116
+
+        x, y, z = pivot(x), pivot(y), pivot(z)
+        return 116 * y - 16, 500 * (x - y), 200 * (y - z)
+
+    def color_fit(item: WardrobeItem, region: str) -> float:
+        target_palette = list(region_palettes.get(region, ()))
+        if not target_palette:
+            target_palette = list(region_palettes.get("whole", ())) or palette
+        if not target_palette:
+            return 0.5
+        item_lab = np.asarray(lab(item.color_hex))
+        distances = np.asarray([
+            float(np.linalg.norm(item_lab - lab(target)))
+            for target in target_palette
+        ])
+        weights = np.asarray(
+            region_palette_weights.get(region, ()),
+            dtype=np.float64,
+        )
+        if weights.size != len(target_palette) or float(weights.sum()) <= 0:
+            weights = np.full(len(target_palette), 1.0 / len(target_palette))
+        else:
+            weights = weights / weights.sum()
+        color_similarities = np.exp(-distances / 35.0)
+        return float(np.dot(weights, color_similarities))
+
+    def item_region(item: WardrobeItem) -> str:
+        category = _resolve(item)
+        if category == "tops":
+            return "upper"
+        if category == "bottoms":
+            return "lower"
+        if category in FINISHING_CATEGORIES:
+            return "finishing"
+        return "whole"
+
+    def visual_fit(item: WardrobeItem, region: str) -> float:
+        target = region_embeddings.get(region, query)
+        embedding = item.embedding / max(float(np.linalg.norm(item.embedding)), 1e-12)
+        return float(np.clip((float(np.dot(target, embedding)) + 1.0) / 2.0, 0.0, 1.0))
+
+    def item_style_fit(item: WardrobeItem) -> float:
+        target = _normalize(inspiration_style or "")
+        if not target:
+            return 0.5
+        item_style = _normalize(item.style_name or "")
+        if item_style in {"desi", "western", "fusion"}:
+            if item_style == target:
+                return 1.0
+            if target == "fusion" and item_style in {"desi", "western"}:
+                return 0.7
+            return 0.15
+        category = _normalize(item.category_name)
+        ethnic = category in DESI_CORE_CATEGORIES or any(
+            cue in _normalize(f"{item.label} {item.model_label or ''}")
+            for cue in ("ethnic", "traditional", "kurta", "kameez", "shalwar", "lehenga", "saree")
+        )
+        if target == "desi":
+            return 1.0 if ethnic else 0.25
+        if target == "western":
+            return 0.25 if ethnic else 1.0
+        return 0.75 if ethnic else 0.65
+
+    def item_formality_fit(item: WardrobeItem) -> float:
+        if inspiration_formality is None:
+            return 0.5
+        return 1.0 - min(abs(float(item.formality) - inspiration_formality) / 3.0, 1.0)
+
+    def item_role_fit(item: WardrobeItem) -> float:
+        category = _resolve(item)
+        if category in FINISHING_CATEGORIES:
+            return 1.0 if "finishing" in region_palettes else 0.5
+        if inspiration_silhouette == "full_body":
+            return 1.0 if category == "all-body" else 0.2
+        if inspiration_silhouette == "separates":
+            return 1.0 if category in {"tops", "bottoms"} else 0.2
+        return 0.5
+
     by_category: dict[str, list[dict]] = {}
+    items_by_id = {item.item_id: item for item in items}
     for item in items:
         resolved = _resolve(item)
         if resolved is None:
             continue
-        similarity = float(np.dot(query, item.embedding))
+        item_embedding = item.embedding / max(
+            float(np.linalg.norm(item.embedding)), 1e-12
+        )
+        region = item_region(item)
+        clip_similarity = float(np.dot(
+            region_embeddings.get(region, query), item_embedding
+        ))
+        components = [(0.50, (clip_similarity + 1.0) / 2.0)]
+        if region_palettes.get(region) or region_palettes.get("whole") or palette:
+            components.append((0.32, color_fit(item, region)))
+        if inspiration_formality is not None:
+            components.append((0.10, item_formality_fit(item)))
+        if inspiration_style:
+            components.append((0.06, item_style_fit(item)))
+        if inspiration_silhouette in {"full_body", "separates"}:
+            components.append((0.02, item_role_fit(item)))
+        similarity = sum(weight * fit for weight, fit in components) / sum(
+            weight for weight, _ in components
+        )
         by_category.setdefault(resolved, []).append({
             "item_id": item.item_id,
             "label": item.label,
@@ -552,48 +1309,227 @@ def match_inspiration(
             "similarity": similarity,
         })
 
+    candidates, _ = generate_candidates(items, (2, 3, 4))
+    outfit_options = [
+        (candidate["items"], candidate["template"]["style"])
+        for candidate in candidates
+    ]
+    seen_option_keys = {
+        frozenset(item.item_id for item in combo)
+        for combo, _ in outfit_options
+    }
+
+    def add_inspiration_option(combo: Sequence[WardrobeItem]) -> None:
+        key = frozenset(item.item_id for item in combo)
+        if key in seen_option_keys or not _is_valid(combo):
+            return
+        is_desi = any(
+            _normalize(item.category_name) in DESI_CORE_CATEGORIES
+            for item in combo
+        )
+        style = next(
+            (item.style_name for item in combo if item.style_name),
+            "desi" if is_desi else "western",
+        )
+        outfit_options.append((tuple(combo), style))
+        seen_option_keys.add(key)
+
+    for item in items:
+        if _resolve(item) == "all-body" and _is_valid([item]):
+            add_inspiration_option((item,))
+
+    if "finishing" in region_embeddings or "finishing" in region_palettes:
+        finishing_items = [
+            item for item in items if _resolve(item) in FINISHING_CATEGORIES
+        ]
+        if inspiration_silhouette == "full_body":
+            base_combinations = [
+                (item,) for item in items if _resolve(item) == "all-body"
+            ]
+        elif inspiration_silhouette == "separates":
+            base_combinations = [
+                (top, bottom)
+                for top in items if _resolve(top) == "tops"
+                for bottom in items if _resolve(bottom) == "bottoms"
+            ]
+        else:
+            base_combinations = []
+        for base in base_combinations:
+            for finishing_item in finishing_items:
+                add_inspiration_option((*base, finishing_item))
+
+    feedback = feedback or FeedbackProfile()
+
+    def score_combo(combo: Sequence[WardrobeItem], style: str) -> float:
+        core_items = [
+            item for item in combo
+            if _resolve(item) in {"tops", "bottoms", "all-body"}
+        ] or list(combo)
+        finishing_items = [
+            item for item in combo
+            if _resolve(item) in FINISHING_CATEGORIES
+        ]
+        mean_embedding = np.mean([item.embedding for item in core_items], axis=0)
+        norm = float(np.linalg.norm(mean_embedding))
+        whole_look_fit = (
+            (float(np.dot(query, mean_embedding / norm)) + 1.0) / 2.0
+            if norm > 0 else 0.0
+        )
+        slot_visual_fit = float(np.mean([
+            visual_fit(item, item_region(item)) for item in core_items
+        ]))
+        palette_fit = float(np.mean([
+            color_fit(item, item_region(item)) for item in core_items
+        ]))
+        finishing_fit = (
+            float(np.mean([
+                0.5 * (
+                    visual_fit(item, "finishing")
+                    + color_fit(item, "finishing")
+                )
+                for item in finishing_items
+            ]))
+            if finishing_items and "finishing" in region_palettes
+            else 0.0
+        )
+        formality_fit = (
+            1.0 - min(abs(float(np.mean([item.formality for item in combo]))
+                          - inspiration_formality) / 3.0, 1.0)
+            if inspiration_formality is not None else 0.5
+        )
+        categories = {_resolve(item) for item in combo}
+        has_full_body = "all-body" in categories
+        has_separates = "tops" in categories and "bottoms" in categories
+        if inspiration_silhouette == "full_body":
+            silhouette_fit = 1.0 if has_full_body else 0.15 if has_separates else 0.35
+        elif inspiration_silhouette == "separates":
+            silhouette_fit = (
+                1.0 if has_separates and not has_full_body
+                else 0.15 if has_full_body
+                else 0.35
+            )
+        else:
+            silhouette_fit = 0.5
+        normalized_style = _normalize(style)
+        normalized_inspiration_style = _normalize(inspiration_style or "")
+        style_fit = (
+            1.0 if normalized_style == normalized_inspiration_style
+            else 0.7 if normalized_inspiration_style == "fusion"
+            and normalized_style in {"desi", "western"}
+            else 0.0 if normalized_inspiration_style and normalized_style
+            else 0.5
+        )
+        score = (
+            0.10 * whole_look_fit
+            + 0.24 * slot_visual_fit
+            + 0.24 * palette_fit
+            + 0.08 * formality_fit
+            + 0.10 * style_fit
+            + 0.12 * silhouette_fit
+            + 0.12 * finishing_fit
+        )
+        item_ids = frozenset(item.item_id for item in combo)
+        if item_ids in feedback.disliked:
+            score -= 0.35
+        score -= min(
+            0.6,
+            0.3 * sum(item.item_id in feedback.item_dislikes for item in combo),
+        )
+        score += float(np.clip(
+            preference_adjustment(
+                combo,
+                "",
+                style,
+                [_resolve(item) or "" for item in combo],
+                feedback,
+            ),
+            -0.04,
+            0.04,
+        ))
+        return score
+
+    ranked_outfits = []
+    for combo, style in outfit_options:
+        score = score_combo(combo, style)
+        ranked_outfits.append((
+            score,
+            [item.item_id for item in combo],
+            style,
+        ))
+
+    not_disliked = [
+        option for option in ranked_outfits
+        if frozenset(option[1]) not in feedback.disliked
+        and not any(item_id in feedback.item_dislikes for item_id in option[1])
+    ]
+    if not_disliked:
+        ranked_outfits = not_disliked
+    best_option = max(ranked_outfits, default=(0.0, [], ""), key=lambda option: option[0])
+    suggested = best_option[1]
+    suggested_style = best_option[2]
+    selected_items = [
+        items_by_id[item_id] for item_id in suggested if item_id in items_by_id
+    ]
+    active_categories = {_resolve(item) for item in selected_items}
+
+    def replace_in_combo(category: str, replacement: WardrobeItem):
+        if category == "all-body":
+            retained = [
+                item for item in selected_items
+                if _resolve(item) not in {"tops", "bottoms", "all-body"}
+            ]
+        elif category in {"tops", "bottoms"}:
+            retained = [
+                item for item in selected_items
+                if _resolve(item) not in {category, "all-body"}
+            ]
+        else:
+            retained = [
+                item for item in selected_items if _resolve(item) != category
+            ]
+        combo = (*retained, replacement)
+        return combo if _is_valid(combo) else None
+
     groups = []
     for category, entries in by_category.items():
-        entries.sort(key=lambda entry: entry["similarity"], reverse=True)
-        best = entries[0]
-        top = entries[:per_category]
-        for entry in top:
-            entry["match_type"] = (
-                "close_match" if entry["similarity"] >= close_match_threshold else "alternative"
+        ranked_entries = []
+        for entry in entries:
+            item = items_by_id[entry["item_id"]]
+            swap_combo = (
+                replace_in_combo(category, item)
+                if category in active_categories
+                else None
             )
+            if category in active_categories and swap_combo is None:
+                continue
+            combined_score = (
+                0.65 * entry["similarity"]
+                + 0.35 * score_combo(swap_combo, suggested_style)
+                if swap_combo is not None
+                else entry["similarity"]
+            )
+            ranked_entries.append((combined_score, entry))
+        ranked_entries.sort(key=lambda result: result[0], reverse=True)
+        matches = []
+        for _, entry in ranked_entries[:per_category]:
+            matches.append({
+                **entry,
+                "match_type": (
+                    "close_match"
+                    if entry["similarity"] >= close_match_threshold
+                    else "alternative"
+                ),
+            })
+        if not matches:
+            continue
+        best_similarity = max(entry["similarity"] for entry in entries)
         groups.append({
             "category": category,
-            "best_similarity": best["similarity"],
-            "has_close_match": best["similarity"] >= close_match_threshold,
-            "matches": top,
+            "best_similarity": best_similarity,
+            "has_close_match": best_similarity >= close_match_threshold,
+            "matches": matches,
         })
     groups.sort(key=lambda group: group["best_similarity"], reverse=True)
-
-    # Suggest one complete look assembled from the best match per slot.
-    best_ids: dict[str, int] = {g["category"]: g["matches"][0]["item_id"] for g in groups}
-    lookup = {item.item_id: item for item in items}
-    suggested: list[int] = []
-    top_score = max(
-        (g["best_similarity"] for g in groups if g["category"] == "all-body"), default=-1
-    )
-    pair_score = min(
-        (g["best_similarity"] for g in groups if g["category"] in ("tops", "bottoms")),
-        default=-1,
-    ) if {"tops", "bottoms"} <= best_ids.keys() else -1
-    if top_score >= pair_score and "all-body" in best_ids:
-        suggested = [best_ids["all-body"]]
-    elif pair_score > -1:
-        suggested = [best_ids["tops"], best_ids["bottoms"]]
-    for extra in ("shoes", "outerwear"):
-        if suggested and extra in best_ids:
-            trial = suggested + [best_ids[extra]]
-            check = validate_outfit_structure(
-                [lookup[i].category_name for i in trial],
-                [_resolve(lookup[i]) or "" for i in trial],
-                require_complete=True,
-            )
-            if check["is_valid"]:
-                suggested = trial
     return {"groups": groups, "suggested_outfit_item_ids": suggested}
 
 

@@ -5,7 +5,9 @@ CORE_CATEGORIES = frozenset({"tops", "bottoms", "all-body", "outerwear"})
 
 
 def _normalize_name(name: str) -> str:
-    return " ".join(str(name).strip().lower().replace("-", " ").split())
+    return " ".join(
+        str(name).strip().lower().replace("-", " ").replace("_", " ").split()
+    )
 
 
 def _format_labels(
@@ -27,11 +29,19 @@ def validate_outfit_structure(
     resolved_categories: Sequence[str],
     item_labels: Sequence[str] | None = None,
     require_complete: bool = False,
+    item_styles: Sequence[str | None] | None = None,
+    item_formality: Sequence[int] | None = None,
+    model_labels: Sequence[str | None] | None = None,
 ) -> dict:
     if len(category_names) != len(resolved_categories):
         raise ValueError(
             "category_names and resolved_categories must have the same length."
         )
+    for metadata in (item_styles, item_formality, model_labels):
+        if metadata is not None and len(metadata) != len(category_names):
+            raise ValueError(
+                "Item metadata sequences must match category_names length."
+            )
 
     issues: list[str] = []
     warnings: list[str] = []
@@ -140,6 +150,65 @@ def validate_outfit_structure(
             f"{body_names} is a full-body garment and already covers the top; "
             f"remove the extra top piece ({top_names})."
         )
+
+    ethnic_ensemble_names = {
+        "lehenga", "saree", "shalwar kameez", "gown", "sherwani",
+        "traditional wear",
+    }
+    has_ethnic_ensemble = bool(
+        names_of(all_body_indices) & ethnic_ensemble_names
+        or any(_normalize_name(name) in ethnic_ensemble_names for name in category_names)
+    )
+    if has_ethnic_ensemble and outerwear_indices:
+        outerwear_names = _format_labels(outerwear_indices, category_names, item_labels)
+        issues.append(
+            "A jacket or outer layer cannot be added over this ethnic ensemble "
+            f"({outerwear_names}). Choose compatible footwear or a scarf instead."
+        )
+
+    if "lehenga" in { _normalize_name(name) for name in category_names } and top_indices:
+        for index in top_indices:
+            explicit_label = " ".join(filter(None, (
+                category_names[index],
+                item_labels[index]
+                if item_labels is not None and index < len(item_labels)
+                else None,
+            )))
+            normalized_label = _normalize_name(explicit_label)
+            model_label = _normalize_name(
+                model_labels[index] if model_labels is not None and model_labels[index]
+                else ""
+            )
+            style = _normalize_name(
+                item_styles[index] if item_styles is not None and item_styles[index]
+                else ""
+            )
+            has_compatible_cue = any(
+                cue in normalized_label
+                for cue in ("blouse", "choli", "ethnic", "traditional", "desi", "lehenga")
+            ) or any(
+                cue in model_label
+                for cue in ("choli", "lehenga", "ethnic", "traditional", "desi")
+            )
+            has_unrelated_shirt_cue = any(
+                cue in normalized_label
+                for cue in ("shirt", "t shirt", "tshirt", "tee", "button down")
+            ) and not any(
+                cue in normalized_label for cue in ("blouse", "choli", "lehenga")
+            )
+            has_formal_styling = (
+                item_formality is not None
+                and item_formality[index] >= 2
+                and style not in {"casual", "everyday"}
+            )
+            if has_unrelated_shirt_cue or (
+                not has_compatible_cue and not has_formal_styling
+            ):
+                issues.append(
+                    "A lehenga requires a compatible blouse, choli, or formal "
+                    "ethnic top; unrelated shirts and tops cannot be layered with it."
+                )
+                break
 
     if (
         all_body_indices
