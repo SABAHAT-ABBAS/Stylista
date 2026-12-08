@@ -420,6 +420,27 @@ def _category_by_name(db: Session, name: str) -> ClothingCategory:
     return category
 
 
+MAX_CUTOUT_SIDE = 1280
+
+
+def _downscaled(source_bytes: bytes) -> bytes:
+    """Shrink very large phone photos before background removal. The remover
+    works at 320 px internally, so a 4000 px photo only costs time and memory."""
+    try:
+        from PIL import Image, ImageOps
+
+        with Image.open(io.BytesIO(source_bytes)) as image:
+            if max(image.size) <= MAX_CUTOUT_SIDE:
+                return source_bytes
+            image = ImageOps.exif_transpose(image)
+            image.thumbnail((MAX_CUTOUT_SIDE, MAX_CUTOUT_SIDE))
+            buffer = io.BytesIO()
+            image.convert("RGB").save(buffer, format="JPEG", quality=92)
+            return buffer.getvalue()
+    except Exception:
+        return source_bytes
+
+
 def _make_cutout(source_bytes: bytes) -> bytes | None:
     try:
         from rembg import remove
@@ -428,7 +449,9 @@ def _make_cutout(source_bytes: bytes) -> bytes | None:
 
         with heavy():
             isolated = remove(
-                source_bytes, session=_background_removal_session(), post_process_mask=True
+                _downscaled(source_bytes),
+                session=_background_removal_session(),
+                post_process_mask=True,
             )
         return isolated if isolated.startswith(b"\x89PNG\r\n\x1a\n") else None
     except Exception:  # background removal is a nice-to-have
@@ -820,17 +843,27 @@ def get_clothing_cutout(
         )
 
     try:
-        source_bytes = source_path.read_bytes()
-        source_hash = hashlib.sha256(source_bytes).hexdigest()
+        from ml_gate import file_digest, heavy
+
+        source_hash = file_digest(source_path)
         cutout_path = CUTOUT_DIRECTORY / f"{item_id}-{source_hash}.png"
-        if not _is_transparent_cutout(cutout_path):
+        crop_ready = _is_transparent_cutout(
+            CUTOUT_DIRECTORY / f"{item_id}-{source_hash}-crop2.png"
+        )
+        if not crop_ready and not _is_transparent_cutout(cutout_path):
             from rembg import remove
 
-            isolated_image = remove(
-                source_bytes,
-                session=_background_removal_session(),
-                post_process_mask=True,
-            )
+            # One background removal at a time (the app asks for many cut-outs
+            # at once); re-check afterwards in case another request made it.
+            with heavy():
+                if _is_transparent_cutout(cutout_path):
+                    isolated_image = cutout_path.read_bytes()
+                else:
+                    isolated_image = remove(
+                        _downscaled(source_path.read_bytes()),
+                        session=_background_removal_session(),
+                        post_process_mask=True,
+                    )
             if not isolated_image.startswith(b"\x89PNG\r\n\x1a\n"):
                 raise ValueError("The background remover did not return a PNG.")
             from PIL import Image

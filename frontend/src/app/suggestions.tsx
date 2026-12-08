@@ -36,9 +36,11 @@ import {
   getClothingItems,
   getOutfitFeedback,
   getRecommendations,
+  getTasteSummary,
   matchInspiration,
   resetOutfitFeedback,
   sendOutfitFeedback,
+  type TasteSummary,
 } from '@/lib/api';
 import {
   clearAuthToken,
@@ -91,6 +93,10 @@ export default function SuggestionsScreen() {
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [taste, setTaste] = useState<TasteSummary | null>(null);
+  const refreshTaste = useCallback((saved: string) => {
+    getTasteSummary(saved).then(setTaste).catch(() => undefined);
+  }, []);
   const [votes, setVotes] = useState<Record<string, SuggestionVote>>({});
   const [removedSuggestionItems, setRemovedSuggestionItems] = useState<
     Record<string, number[]>
@@ -132,6 +138,7 @@ export default function SuggestionsScreen() {
           const wardrobe = await getClothingItems(saved);
           const custom = await getCustomOccasions();
           const savedFeedback = await getOutfitFeedback(saved);
+          refreshTaste(saved);
           if (active) {
             setToken(saved);
             setItems(wardrobe);
@@ -150,7 +157,7 @@ export default function SuggestionsScreen() {
       return () => {
         active = false;
       };
-    }, [handleAuthError])
+    }, [handleAuthError, refreshTaste])
   );
 
   async function loadSuggestions(activeOccasion = occasion): Promise<void> {
@@ -234,6 +241,7 @@ export default function SuggestionsScreen() {
         (voteValue) =>
           setVotes((current) => ({ ...current, [key]: voteValue })),
       );
+      refreshTaste(token);
       if (action === 'not_for_occasion') {
         setNotice(
           undo
@@ -552,6 +560,18 @@ export default function SuggestionsScreen() {
           <Text style={styles.hint}>The first run analyses each photo once — this can take a minute.</Text>
         ) : null}
 
+        {taste ? (
+          <Text style={styles.hint}>
+            {taste.signals > 0
+              ? [
+                `Your taste profile: learned from ${taste.signals} reaction${taste.signals === 1 ? '' : 's'}`
+                  + (taste.learning_progress < 1 ? ' (still learning)' : ''),
+                taste.likes.length ? `You lean towards ${taste.likes.join(', ')}` : '',
+                taste.dislikes.length ? `less keen on ${taste.dislikes.join(', ')}` : '',
+              ].filter(Boolean).join(' · ')
+              : 'Like, dislike or save suggestions and Stylista will learn your personal taste.'}
+          </Text>
+        ) : null}
         <AuthMessage message={error} />
         <AuthMessage message={notice} type="success" />
         {message ? <Text style={styles.message}>{message}</Text> : null}

@@ -50,6 +50,7 @@ class RecommendationEntry(BaseModel):
     rule_score: float = 0.0
     category_key: str = ""
     rank_score: float
+    taste_score: float = 0.0
     reasons: list[str]
 
 
@@ -175,3 +176,10 @@ class AutoDetection(BaseModel):
 class AutoClothingResponse(BaseModel):
     item: ClothingItemResponse
     detection: AutoDetection
+
+
+class TasteSummaryResponse(BaseModel):
+    signals: int
+    learning_progress: float
+    likes: list[str]
+    dislikes: list[str]

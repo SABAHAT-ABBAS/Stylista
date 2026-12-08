@@ -1,4 +1,4 @@
-"""Stylista V4 unified garment classifier (MobileNetV2, 38 classes).
+"""Stylista garment classifier: V6 (type + gender heads) or V4/V5 (38 classes).
 
 23 Western classes (DeepFashion) + 15 desi classes (IndoFashion), trained with
 "pad to square (white) -> 224x224" preprocessing and ImageNet normalisation.
@@ -20,8 +20,10 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 import os
 
 _MODELS = Path(__file__).resolve().parents[1] / "models"
-# V5 (EfficientNet-B0, 81.0% test acc) when present, otherwise V4 (MobileNetV2, 79.5%).
+# V6 (EfficientNet-B0, garment type + gender heads, 84.8% test acc, 29 types incl.
+# shoes/heels/sandals/bags/hijab) when present, then V5 (81.0%), then V4 (79.5%).
 _CANDIDATES = [
+    _MODELS / "STYLISTA_V6" / "stylista_v6_model.pth",
     _MODELS / "STYLISTA_V5" / "stylista_v5_best.pth",
     _MODELS / "STYLISTA_V4_UNIFIED" / "stylista_unified_best.pth",
 ]
@@ -74,6 +76,12 @@ CLASS_TO_CATEGORY: dict[str, tuple[str, str]] = {
     "saree": ("Saree", "saree"),
     "sherwanis": ("Sherwani", "sherwani"),
     "women_kurta": ("Kurti", "kurti"),
+    # New in V6 (no older equivalent)
+    "shoes": ("Shoes", "shoes"),
+    "heels": ("Shoes", "heels"),
+    "sandals_flats": ("Shoes", "sandals"),
+    "bag": ("Bags", "bag"),
+    "scarf_hijab": ("Hijab", "hijab"),
 }
 
 # Categories the classifier can produce that older databases may not have yet.
@@ -92,14 +100,114 @@ FORMALITY_BOUNDS: dict[str, tuple[int, int]] = {
     "MEN-Shorts": (0, 0), "WOMEN-Shorts": (0, 0), "MEN-Denim": (0, 1), "WOMEN-Denim": (0, 1),
     "WOMEN-Leggings": (0, 1), "petticoats": (1, 2),
     "WOMEN-Blouses_Shirts": (0, 2), "MEN-Shirts_Polos": (0, 1), "women_kurta": (0, 2),
+    "shoes": (0, 1), "sandals_flats": (0, 2), "heels": (1, 3), "bag": (0, 3), "scarf_hijab": (0, 2),
 }
 FORMALITY_NAMES = ["casual", "semi-formal", "festive", "bridal"]
+# Several prompts per level, averaged. Tuned on real wardrobe photos: the old
+# single "festive clothing for Eid" prompt matched almost every desi piece, so
+# plain everyday kurtis were rated festive (bad for weddings AND funerals).
+FORMALITY_VERSION = 3
 FORMALITY_PROMPTS = [
-    "a photo of casual everyday clothing",
-    "a photo of smart semi-formal clothing",
-    "a photo of festive embellished clothing for Eid",
-    "a photo of heavily embellished bridal wedding clothing",
+    [  # 0 casual
+        "a photo of casual everyday clothing",
+        "a photo of a plain cotton kurti for daily wear",
+        "a photo of a casual sweater, t-shirt or jeans",
+    ],
+    [  # 1 semi-formal
+        "a photo of smart semi-formal clothing",
+        "a photo of a neat office outfit",
+        "a photo of an elegant kurta set with light embroidery",
+        "a photo of a tailored coat, blazer or smart shirt",
+        "a photo of smart tailored trousers",
+    ],
+    [  # 2 festive / party
+        "a photo of a party outfit with sequins, glitter or shine",
+        "a photo of a festive outfit with heavy embroidery and zari for Eid",
+        "a photo of an embellished evening gown",
+        "a photo of a sparkly sequined top or trousers",
+    ],
+    [  # 3 bridal
+        "a photo of a heavily embellished bridal wedding lehenga",
+        "a photo of a bridal gown with heavy gold embroidery",
+        "a photo of a bride's wedding dress",
+    ],
 ]
+
+
+# V6 garment type + gender -> the label names the rest of the app uses.
+_V6_LEGACY_FALLBACK = {
+    "tshirt|women": "WOMEN-Tees_Tanks", "sweater_cardigan|women": "WOMEN-Sweaters",
+    "leggings_salwar|women": "leggings_and_salwars", "kurta|men": "kurta_men",
+    "jeans|men": "MEN-Denim", "jacket_coat|men": "MEN-Jackets_Vests", "trousers|men": "MEN-Pants",
+    "shirt_blouse|men": "MEN-Shirts_Polos", "shorts|men": "MEN-Shorts",
+    "sweater_cardigan|men": "MEN-Sweaters", "hoodie_sweatshirt|men": "MEN-Sweatshirts_Hoodies",
+    "tshirt|men": "MEN-Tees_Tanks", "shirt_blouse|women": "WOMEN-Blouses_Shirts",
+    "jeans|women": "WOMEN-Denim", "dress|women": "WOMEN-Dresses",
+    "jacket_coat|women": "WOMEN-Jackets_Coats", "trousers|women": "WOMEN-Pants",
+    "jumpsuit|women": "WOMEN-Rompers_Jumpsuits", "shorts|women": "WOMEN-Shorts",
+    "skirt|women": "WOMEN-Skirts", "hoodie_sweatshirt|women": "WOMEN-Sweatshirts_Hoodies",
+    "saree_blouse|women": "blouse", "dhoti_pants|women": "dhoti_pants",
+    "dupatta|women": "dupattas", "gown|women": "gowns", "lehenga|women": "lehenga",
+    "mojari_khussa|men": "mojaris_men", "mojari_khussa|women": "mojaris_women",
+    "waistcoat_nehru|men": "nehru_jackets", "palazzo|women": "palazzos",
+    "petticoat|women": "petticoats", "saree|women": "saree", "sherwani|men": "sherwanis",
+    "kurta|women": "women_kurta",
+}
+
+
+def _v6_label(legacy: dict[tuple[str, str], str], type_name: str, gender: str | None) -> str:
+    for candidate in ([gender] if gender else []) + ["women", "men", "unisex"]:
+        if (type_name, candidate) in legacy:
+            return legacy[(type_name, candidate)]
+    return type_name  # shoes, heels, sandals_flats, bag, scarf_hijab
+
+
+class _V6Model:
+    """EfficientNet-B0 backbone with a garment-type head and a gender head."""
+
+    def __init__(self, checkpoint):
+        import torch
+        from torch import nn
+        from torchvision import models as tv_models
+
+        backbone = tv_models.efficientnet_b0(weights=None)
+        dim = backbone.classifier[1].in_features
+        backbone.classifier = nn.Identity()
+        self.net = nn.Module()
+        self.net.backbone = backbone
+        self.net.type_head = nn.Linear(dim, len(checkpoint["classes"]))
+        self.net.gender_head = nn.Linear(dim, len(checkpoint["genders"]))
+        self.net.load_state_dict(checkpoint["model_state_dict"])
+        self.net.eval()
+        self.types = list(checkpoint["classes"])
+        self.genders = list(checkpoint["genders"])
+        table = checkpoint.get("legacy") or _V6_LEGACY_FALLBACK
+        self.legacy = {tuple(key.split("|")): value for key, value in table.items()}
+        labels = {_v6_label(self.legacy, t, g) for t in self.types for g in self.genders}
+        self.labels = sorted(labels)
+        self._torch = torch
+
+    def probabilities(self, batch) -> np.ndarray:
+        """Per-image probabilities over self.labels (type mass moved to the label
+        for the predicted gender, e.g. jeans + women -> WOMEN-Denim)."""
+        torch = self._torch
+        with torch.no_grad():
+            out = []
+            for view in (batch, torch.flip(batch, dims=[3])):
+                features = self.net.backbone(view)
+                out.append((
+                    torch.softmax(self.net.type_head(features), dim=1),
+                    torch.softmax(self.net.gender_head(features), dim=1),
+                ))
+            types = (0.5 * (out[0][0] + out[1][0])).cpu().numpy()
+            genders = (0.5 * (out[0][1] + out[1][1])).cpu().numpy()
+        index = {label: i for i, label in enumerate(self.labels)}
+        result = np.zeros((len(types), len(self.labels)), dtype=np.float32)
+        for row, (type_probs, gender_probs) in enumerate(zip(types, genders)):
+            gender = self.genders[int(gender_probs.argmax())]
+            for type_name, p in zip(self.types, type_probs):
+                result[row, index[_v6_label(self.legacy, type_name, gender)]] += p
+        return result
 
 
 @lru_cache(maxsize=1)
@@ -114,15 +222,21 @@ def _load():
     if not MODEL_PATH.is_file():
         raise GarmentClassifierError(f"Model file is missing: {MODEL_PATH}")
     checkpoint = torch.load(MODEL_PATH, map_location="cpu", weights_only=False)
-    classes = list(checkpoint["classes"])
-    arch = checkpoint.get("arch", "mobilenet_v2")
-    if arch not in ("mobilenet_v2", "efficientnet_b0"):
-        raise GarmentClassifierError(f"Unsupported model architecture: {arch}")
-    model = getattr(tv_models, arch)(weights=None, num_classes=len(classes))
-    model.load_state_dict(checkpoint["model_state_dict"])
-    model.eval()
     mean = np.asarray(checkpoint.get("mean", [0.485, 0.456, 0.406]), dtype=np.float32)
     std = np.asarray(checkpoint.get("std", [0.229, 0.224, 0.225]), dtype=np.float32)
+    if checkpoint.get("format") == "stylista-v6":
+        if checkpoint.get("arch") != "efficientnet_b0":
+            raise GarmentClassifierError(f"Unsupported V6 architecture: {checkpoint.get('arch')}")
+        model = _V6Model(checkpoint)
+        classes = model.labels
+    else:
+        classes = list(checkpoint["classes"])
+        arch = checkpoint.get("arch", "mobilenet_v2")
+        if arch not in ("mobilenet_v2", "efficientnet_b0"):
+            raise GarmentClassifierError(f"Unsupported model architecture: {arch}")
+        model = getattr(tv_models, arch)(weights=None, num_classes=len(classes))
+        model.load_state_dict(checkpoint["model_state_dict"])
+        model.eval()
     unknown = [name for name in classes if name not in CLASS_TO_CATEGORY]
     if unknown:
         raise GarmentClassifierError(f"No category mapping for classes: {unknown}")
@@ -158,6 +272,8 @@ def predict_probabilities(paths: Sequence[Path]) -> tuple[list[str], np.ndarray]
     import torch
 
     model, classes, _, _ = _load()
+    if isinstance(model, _V6Model):
+        return classes, model.probabilities(_tensor(paths))
     with torch.no_grad():
         batch = _tensor(paths)
         # Flip test-time augmentation, as in the training notebook's evaluation.
@@ -230,16 +346,28 @@ def busy_score(image_path: Path, cutout_path: Path | None = None) -> float:
     return float(np.clip((raw - 0.3) / 0.6, 0, 1))
 
 
+def _formality_text_matrix(text_embedder) -> np.ndarray:
+    rows = []
+    for prompts in FORMALITY_PROMPTS:
+        mean = np.asarray(text_embedder(prompts), dtype=np.float32).mean(axis=0)
+        rows.append(mean / max(float(np.linalg.norm(mean)), 1e-12))
+    return np.stack(rows)
+
+
 def formality_level(model_label: str, image_embedding: np.ndarray | None, text_embedder=None) -> int:
     low, high = FORMALITY_BOUNDS.get(model_label, (0, 2))
     guess = low
     if image_embedding is not None and text_embedder is not None:
-        text = text_embedder(FORMALITY_PROMPTS)
+        text = _formality_text_matrix(text_embedder)
         scores = 100.0 * (text @ (image_embedding / max(float(np.linalg.norm(image_embedding)), 1e-12)))
         probs = np.exp(scores - scores.max())
         probs /= probs.sum()
         # Expected level, rounded down: only clearly dressy pieces become festive.
         guess = int(np.floor(float(np.dot(probs, np.arange(len(probs)))) + 0.15))
+        # A sequinned hoodie or embellished tee is still party wear: strong
+        # festive evidence lifts the garment type's usual ceiling.
+        if guess > high and float(probs[2:].sum()) >= 0.6:
+            high = max(high, 2)
     return int(np.clip(guess, low, high))
 
 

@@ -21,9 +21,39 @@ import {
 
 const cutoutCache = new Map<string, Promise<string | null>>();
 
+// At most a few downloads at once: each new cut-out makes the server run an AI
+// model, and opening the wardrobe used to fire dozens of them together.
+const MAX_PARALLEL_DOWNLOADS = 3;
+let activeDownloads = 0;
+const waitingDownloads: (() => void)[] = [];
+
+async function withDownloadSlot<T>(task: () => Promise<T>): Promise<T> {
+  if (activeDownloads >= MAX_PARALLEL_DOWNLOADS) {
+    await new Promise<void>((resolve) => waitingDownloads.push(resolve));
+  }
+  activeDownloads += 1;
+  try {
+    return await task();
+  } finally {
+    activeDownloads -= 1;
+    waitingDownloads.shift()?.();
+  }
+}
+
 // Retry a dropped connection (cut-outs are generated on first request and can
 // take a few seconds each).
-async function downloadWithRetry(
+function downloadWithRetry(
+  url: string,
+  target: File,
+  headers: Record<string, string>
+): Promise<File> {
+  if (target.exists) {
+    return Promise.resolve(target);
+  }
+  return withDownloadSlot(() => downloadOnce(url, target, headers));
+}
+
+async function downloadOnce(
   url: string,
   target: File,
   headers: Record<string, string>

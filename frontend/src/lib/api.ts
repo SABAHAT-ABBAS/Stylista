@@ -492,6 +492,8 @@ export interface OutfitRecommendation {
   model_class: number;
   model_probability: number;
   rank_score: number;
+  /** Bonus from the user's learned taste (reinforcement learning). */
+  taste_score?: number;
   reasons: string[];
 }
 
@@ -562,6 +564,18 @@ export interface PersistedOutfitFeedback {
   item_ids: number[];
   action: 'like' | 'dislike' | 'not_for_occasion';
   occasion: string | null;
+}
+
+export interface TasteSummary {
+  signals: number;
+  learning_progress: number;
+  likes: string[];
+  dislikes: string[];
+}
+
+/** What Stylista's personal taste model has learned from this user. */
+export function getTasteSummary(token: string): Promise<TasteSummary> {
+  return request<TasteSummary>('/recommendations/taste', { token });
 }
 
 export function getOutfitFeedback(

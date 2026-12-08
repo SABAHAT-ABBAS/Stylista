@@ -11,7 +11,7 @@ logic can be unit tested without CLIP, rembg or a database.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from itertools import combinations, islice, product
+from itertools import combinations, islice, product, zip_longest
 from math import ceil
 import random
 from typing import Callable, Iterable, Mapping, Sequence
@@ -64,6 +64,21 @@ CASUAL_ITEM_CUES = (
     "casual", "everyday", "daily wear", "basic", "jeans", "denim", "t shirt",
     "tshirt", "tee", "sneaker", "trainer", "flip flop", "sports shoe",
 )
+# Garments that read as loungewear/knitwear: never right for weddings, funerals
+# or formal events, however the photo was rated.
+EVENT_UNSUITABLE_CUES = (
+    "jogger", "sweatpant", "track pant", "trackpant", "hoodie", "hooded",
+    "sweatshirt", "sweater", "jumper", "crochet", "knit", "ripped", "distressed",
+    "graphic", "shorts", "pyjama", "pajama", "lounge", "sports", "gym",
+)
+FUNERAL_BRIGHT_COLOR_CUES = (
+    "pink", "red", "magenta", "fuchsia", "orange", "yellow", "mustard", "purple",
+    "lavender", "lilac", "peach", "coral", "neon", "gold", "turquoise", "lime",
+)
+FUNERAL_DESI_PLAIN_CATEGORIES = frozenset({
+    "kurti", "kameez", "shalwar", "shalwar kameez", "palazzo", "dupatta",
+    "kurta (men)", "hijab",
+})
 DESI_CORE_CATEGORIES = frozenset({
     "kurti", "kameez", "shalwar", "shalwar kameez", "dupatta", "lehenga",
     "saree", "saree blouse", "gown", "sherwani", "kurta (men)",
@@ -139,6 +154,16 @@ class FeedbackProfile:
     item_dislikes: set[int] = field(default_factory=set)
     occasion_votes: list[OccasionVote] = field(default_factory=list)
     preference_examples: list[PreferenceExample] = field(default_factory=list)
+    # Per-user reinforcement-learning taste score: f(combo, style, occasion) -> bonus.
+    taste: Callable | None = None
+
+    def taste_bonus(self, combo, style=None, occasion=None) -> float:
+        if self.taste is None:
+            return 0.0
+        try:
+            return float(self.taste(combo, style, occasion))
+        except Exception:
+            return 0.0
 
     def item_affinity(self) -> dict[int, float]:
         affinity: dict[int, float] = {}
@@ -375,6 +400,40 @@ def _is_valid(combo: Sequence[WardrobeItem]) -> bool:
     )["is_valid"]
 
 
+def _sample_product(options: Sequence[Sequence], budget: int, rng) -> list[tuple]:
+    """All combinations when they fit in the budget, else an even random sample
+    (stable for the same wardrobe) instead of only the first few garments."""
+    total = 1
+    for choices in options:
+        total *= len(choices)
+    if total <= budget:
+        return list(product(*options))
+    picked: list[tuple] = []
+    seen: set[tuple[int, ...]] = set()
+    # Coverage first: every garment appears in at least one look (paired with
+    # random partners), so no item in a big wardrobe is silently skipped.
+    for slot, choices in enumerate(options):
+        for position in range(len(choices)):
+            if len(picked) >= budget:
+                break
+            index = tuple(
+                position if other == slot else int(rng.integers(len(options[other])))
+                for other in range(len(options))
+            )
+            if index not in seen:
+                seen.add(index)
+                picked.append(tuple(c[i] for c, i in zip(options, index)))
+    attempts = 0
+    while len(picked) < budget and attempts < budget * 20:
+        attempts += 1
+        index = tuple(int(rng.integers(len(choices))) for choices in options)
+        if index in seen:
+            continue
+        seen.add(index)
+        picked.append(tuple(choices[i] for choices, i in zip(options, index)))
+    return picked
+
+
 def generate_candidates(
     items: Sequence[WardrobeItem],
     piece_counts: Iterable[int] = (2, 3, 4),
@@ -408,20 +467,36 @@ def generate_candidates(
         seen.add(key)
         candidates.append({"template": template, "parts": dict(parts), "items": combo})
 
-    base_specs: list[tuple[dict, dict]] = []
+    # Every outfit type gets a fair share of the candidate budget. (Before, a
+    # wardrobe with many kurtis filled all slots with kurti looks, so dresses and
+    # gowns were never even considered.)
+    active = []
     for template in _templates():
         required = [
             [entry for role in roles for entry in by_role.get(role, [])]
             for _, roles in template["required"]
         ]
-        if any(not options for options in required):
-            continue
-        for chosen in islice(product(*required), MAX_CANDIDATES):
+        if not any(not options for options in required):
+            active.append((template, required))
+    base_budget = max(40, (MAX_CANDIDATES // 2) // max(1, len(active)))
+    rng = np.random.default_rng(sum(item.item_id for item in items) % (2**32))
+    per_template: list[list[tuple[dict, dict]]] = []
+    for template, required in active:
+        bases = []
+        for chosen in _sample_product(required, base_budget, rng):
             parts = {slot: entry for (slot, _), entry in zip(template["required"], chosen)}
             _add(template, parts)
-            if len(candidates) >= MAX_CANDIDATES:
-                return candidates, groups
-            base_specs.append((template, parts))
+            bases.append((template, parts))
+        per_template.append(bases)
+    # Round-robin across templates so finishing pieces are added fairly too.
+    base_specs: list[tuple[dict, dict]] = [
+        spec
+        for group in zip_longest(*per_template)
+        for spec in group
+        if spec is not None
+    ]
+    if len(candidates) >= MAX_CANDIDATES:
+        return candidates[:MAX_CANDIDATES], groups
 
     optional_bases: list[tuple[dict, dict, list[tuple[str, list[dict]]]]] = []
     for template, parts in base_specs:
@@ -532,6 +607,23 @@ def _is_formal_item(item: WardrobeItem) -> bool:
     )
 
 
+def _is_event_unsuitable(item: WardrobeItem) -> bool:
+    return _has_item_cue(item, EVENT_UNSUITABLE_CUES)
+
+
+def _is_statement_item(item: WardrobeItem) -> bool:
+    """Clearly dressy: what makes a look wedding / party worthy."""
+    return item.formality >= 2 or _has_item_cue(item, (
+        "sequin", "embellish", "embroider", "zari", "bridal", "gown", "lehenga",
+        "saree", "sherwani", "festive", "party", "glitter", "shimmer", "velvet",
+    ))
+
+
+def _funeral_formal_enough(item: WardrobeItem) -> bool:
+    # A plain kurta / shalwar is what people actually wear to a funeral.
+    return _is_formal_item(item) or _normalize(item.category_name) in FUNERAL_DESI_PLAIN_CATEGORIES
+
+
 def _is_funeral_sober_item(item: WardrobeItem) -> bool:
     description = _item_description(item)
     if _resolve(item) in ("shoes", "khussa") and _is_casual_staple(item):
@@ -550,7 +642,9 @@ def _is_funeral_sober_item(item: WardrobeItem) -> bool:
     color_description = _normalize(" ".join(filter(None, (
         item.color_name, item.db_color,
     ))))
-    if any(cue in color_description for cue in ("red", "pink")) and item.formality >= 2:
+    if any(cue in color_description for cue in FUNERAL_BRIGHT_COLOR_CUES):
+        return False
+    if _is_event_unsuitable(item):
         return False
 
     red, green, blue = _hex_rgb(item.color_hex)
@@ -595,7 +689,13 @@ def funeral_style_adjustment(combo: Sequence[WardrobeItem]) -> float:
         item for item in combo
         if _resolve(item) in ("tops", "bottoms", "all-body")
     ]
-    return 0.3 if core and all(_is_formal_item(item) for item in core) else 0.1
+    if not core or not all(_funeral_formal_enough(item) for item in core):
+        return 0.1
+    bonus = 0.3
+    colors = " ".join(_normalize(" ".join(filter(None, (i.color_name, i.db_color)))) for i in core)
+    if any(word in colors for word in ("white", "off white", "ivory", "cream", "black")):
+        bonus += 0.1  # the traditional mourning colours
+    return bonus
 
 
 def _is_casual_staple(item: WardrobeItem) -> bool:
@@ -682,11 +782,23 @@ def _scope_candidates_to_occasion(
             core = _occasion_core_items(candidate)
             if not core or any(_is_casual_staple(item) for item in candidate["items"]):
                 return False
+            if any(_is_event_unsuitable(item) for item in candidate["items"]):
+                return False
+            if group in ("festive", "party") and any(
+                _has_item_cue(item, ("cardigan", "fleece", "puffer", "parka"))
+                for item in candidate["items"]
+            ):
+                return False  # no everyday knits over wedding / party looks
             if not all(_is_formal_item(item) for item in core):
                 return False
             return True
 
-        return [candidate for candidate in candidates if suits_event(candidate)]
+        suitable = [candidate for candidate in candidates if suits_event(candidate)]
+        return suitable or [
+            candidate for candidate in candidates
+            if not any(_is_event_unsuitable(item) for item in candidate["items"])
+            and all(_is_formal_item(item) for item in _occasion_core_items(candidate))
+        ] or list(candidates)
     if group == "funeral":
         core_items = [
             item
@@ -698,7 +810,7 @@ def _scope_candidates_to_occasion(
         ]
         has_sober_formal_options = any(
             _is_funeral_sober_item(item)
-            and _is_formal_item(item)
+            and _funeral_formal_enough(item)
             and not _is_funeral_festive_item(item)
             for item in core_items
         )
@@ -713,10 +825,15 @@ def _scope_candidates_to_occasion(
             core = _occasion_core_items(candidate)
             if not core or not all(_is_funeral_sober_item(item) for item in candidate["items"]):
                 return False
+            if any(
+                _is_casual_staple(item) or _has_item_cue(item, ("floral", "denim", "jeans"))
+                for item in candidate["items"]
+            ):
+                return False
             if any(_is_funeral_festive_item(item) for item in candidate["items"]):
                 return False
             return not has_sober_formal_options or all(
-                _is_formal_item(item) for item in core
+                _funeral_formal_enough(item) for item in core
             )
 
         return [candidate for candidate in candidates if suits_funeral(candidate)]
@@ -832,6 +949,14 @@ def _occasion_learning(
     return float(np.clip(adjustment, -0.8, 0.5)), False
 
 
+def predict_all(predict_fn, feature_rows):
+    """Score every candidate in one batch when the predictor supports it."""
+    batch = getattr(predict_fn, "many", None)
+    if batch is not None:
+        return batch(feature_rows)
+    return [predict_fn(row) for row in feature_rows]
+
+
 def recommend_outfits(
     items: Sequence[WardrobeItem],
     predict_fn: Callable[[Mapping[str, float | int | None]], dict],
@@ -864,19 +989,33 @@ def recommend_outfits(
     occasion_fit = _occasion_scores(combos, occasion, text_embedder)
     kind = occasion_kind(occasion)
     has_desi_option = any(c["template"]["style"] == "desi" for c in candidates)
+    is_wedding_occasion = _occasion_group(occasion) in ("festive", "party")
+    has_statement_option = is_wedding_occasion and any(
+        _is_statement_item(item)
+        for candidate in candidates
+        for item in _occasion_core_items(candidate)
+    )
+
+    resolved_by_candidate = [
+        [_resolve(item) or "" for item in candidate["items"]] for candidate in candidates
+    ]
+    feature_rows = [
+        aggregate_outfit_features(
+            np.stack([item.embedding for item in candidate["items"]]),
+            [{"color_1_hex": item.color_hex} for item in candidate["items"]],
+            resolved,
+        )
+        for candidate, resolved in zip(candidates, resolved_by_candidate)
+    ]
+    predictions = predict_all(predict_fn, feature_rows)
 
     scored = []
     for index, candidate in enumerate(candidates):
         combo = candidate["items"]
         template = candidate["template"]
         rule_score, _, rule_reasons = score_outfit(candidate["parts"], template)
-        resolved = [_resolve(item) or "" for item in combo]
-        features = aggregate_outfit_features(
-            np.stack([item.embedding for item in combo]),
-            [{"color_1_hex": item.color_hex} for item in combo],
-            resolved,
-        )
-        prediction = predict_fn(features)
+        resolved = resolved_by_candidate[index]
+        prediction = predictions[index]
         probability = float(prediction["score"])
         key = frozenset(item.item_id for item in combo)
         preference_score = preference_adjustment(
@@ -887,6 +1026,7 @@ def recommend_outfits(
             feedback,
         )
         style = template["style"]
+        taste_score = feedback.taste_bonus(combo, style, occasion)
         learned, excluded = _occasion_learning(
             occasion, key, template["name"], style, category_key(resolved),
             feedback.occasion_votes,
@@ -896,6 +1036,10 @@ def recommend_outfits(
         dress_code = 0.0
         if kind == "desi" and has_desi_option:
             dress_code = 0.2 if style == "desi" else -0.4 if style == "western" else 0.0
+            if style == "western" and is_wedding_occasion and any(
+                _is_statement_item(item) for item in _occasion_core_items(candidate)
+            ):
+                dress_code = 0.1  # party gowns and sequins are worn to Pakistani weddings
         festive_bonus = (
             0.12
             if _occasion_group(occasion) in ("festive", "party")
@@ -903,6 +1047,11 @@ def recommend_outfits(
             and any(item.formality >= 2 for item in _occasion_core_items(candidate))
             else 0.0
         )
+        # Weddings / parties: looks with a clearly dressy piece come first.
+        if is_wedding_occasion and has_statement_option and not any(
+            _is_statement_item(item) for item in _occasion_core_items(candidate)
+        ):
+            festive_bonus -= 0.25
         funeral_bonus = (
             funeral_style_adjustment(combo)
             if normalize_occasion(occasion) == "Funeral"
@@ -917,8 +1066,11 @@ def recommend_outfits(
             + funeral_bonus
             + learned
             + preference_score
+            + taste_score
         )
         reasons = [reason[0].upper() + reason[1:] + "." for reason in rule_reasons[:3]]
+        if taste_score > 0.05:
+            reasons.append("Matches the taste Stylista has learned from you.")
         if prediction["compatibility_class"] == 1:
             reasons.append("Compatibility model predicts these pieces work together.")
         if occasion and occasion_fit[index] > 0.3:
@@ -941,6 +1093,7 @@ def recommend_outfits(
             "rule_score": float(rule_score),
             "category_key": category_key(resolved),
             "rank_score": rank,
+            "taste_score": taste_score,
             "reasons": reasons,
         })
 

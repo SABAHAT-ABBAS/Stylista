@@ -79,9 +79,12 @@ function DummyDressForm({
 export function DummyOutfitComposition({
   items,
   token,
+  embedded = false,
 }: {
   items: ClothingItem[];
   token: string;
+  /** Just the dress form with the garments (used inside the Mannequin tab). */
+  embedded?: boolean;
 }) {
   const [canvasWidth, setCanvasWidth] = useState(0);
   const layout = useMemo(() => layoutDummyPreview(items), [items]);
@@ -90,6 +93,75 @@ export function DummyOutfitComposition({
 
   function onCanvasLayout(event: LayoutChangeEvent): void {
     setCanvasWidth(event.nativeEvent.layout.width);
+  }
+
+  const canvas = (
+    <View
+      accessibilityLabel="Headless tailor's display form with selected outfit pieces"
+      onLayout={onCanvasLayout}
+      style={[
+        styles.canvas,
+        { aspectRatio: 1000 / layout.height },
+        canvasWidth > 0 ? { height: canvasHeight } : null,
+      ]}
+    >
+      {scale > 0 ? (
+        <>
+          <DummyDressForm scale={scale} />
+          {layout.placements.map((piece) => renderPiece(piece))}
+        </>
+      ) : null}
+    </View>
+  );
+
+  function renderPiece(piece: (typeof layout.placements)[number]) {
+    const placement: ViewStyle = {
+      left: piece.left * scale,
+      top: piece.top * scale,
+      width: piece.width * scale,
+      height: piece.height * scale,
+      zIndex: piece.zIndex,
+      position: 'absolute',
+      transform: [{ rotate: `${piece.rotation}deg` }],
+    };
+    return (
+      <View
+        key={piece.item.ItemId}
+        style={[placement, piece.overflow ? styles.overflowTile : styles.garmentLayer]}
+      >
+        {piece.overflow ? (
+          <View style={styles.overflowContents}>
+            <AuthenticatedClothingImage
+              align="center"
+              item={piece.item}
+              preferCutout
+              style={styles.overflowImage}
+              token={token}
+            />
+            <View style={styles.overflowDetails}>
+              <Text numberOfLines={2} style={styles.overflowName}>
+                {piece.item.ItemName || piece.item.CategoryName}
+              </Text>
+              <Text numberOfLines={1} style={styles.overflowCategory}>
+                {piece.item.CategoryName}
+              </Text>
+            </View>
+          </View>
+        ) : (
+          <AuthenticatedClothingImage
+            align="center"
+            item={piece.item}
+            preferCutout
+            style={styles.garmentImage}
+            token={token}
+          />
+        )}
+      </View>
+    );
+  }
+
+  if (embedded) {
+    return canvas;
   }
 
   return (
@@ -106,70 +178,7 @@ export function DummyOutfitComposition({
         category. This is a 2D styling preview, not realistic garment fitting.
       </Text>
 
-      <View
-        accessibilityLabel="Headless tailor's display form with selected outfit pieces"
-        onLayout={onCanvasLayout}
-        style={[
-          styles.canvas,
-          { aspectRatio: 1000 / layout.height },
-          canvasWidth > 0 ? { height: canvasHeight } : null,
-        ]}
-      >
-        {scale > 0 ? (
-          <>
-            <DummyDressForm scale={scale} />
-            {layout.placements.map((piece) => {
-              const placement: ViewStyle = {
-                left: piece.left * scale,
-                top: piece.top * scale,
-                width: piece.width * scale,
-                height: piece.height * scale,
-                zIndex: piece.zIndex,
-                position: 'absolute',
-                transform: [{ rotate: `${piece.rotation}deg` }],
-              };
-              return (
-                <View
-                  key={piece.item.ItemId}
-                  style={[
-                    placement,
-                    piece.overflow ? styles.overflowTile : styles.garmentLayer,
-                  ]}
-                >
-                  {piece.overflow ? (
-                    <View style={styles.overflowContents}>
-                      <AuthenticatedClothingImage
-                        align="center"
-                        item={piece.item}
-                        preferCutout
-                        style={styles.overflowImage}
-                        token={token}
-                      />
-                      <View style={styles.overflowDetails}>
-                        <Text numberOfLines={2} style={styles.overflowName}>
-                          {piece.item.ItemName || piece.item.CategoryName}
-                        </Text>
-                        <Text numberOfLines={1} style={styles.overflowCategory}>
-                          {piece.item.CategoryName}
-                        </Text>
-                      </View>
-                    </View>
-                  ) : (
-                    <AuthenticatedClothingImage
-                      align="center"
-                      item={piece.item}
-                      preferCutout
-                      style={styles.garmentImage}
-                      token={token}
-                    />
-                  )}
-                </View>
-              );
-            })}
-            <DummyDressForm outline scale={scale} />
-          </>
-        ) : null}
-      </View>
+      {canvas}
       {items.length === 0 ? (
         <View style={styles.emptyState}>
           <Text style={styles.emptyTitle}>

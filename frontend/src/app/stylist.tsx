@@ -31,6 +31,7 @@ import {
   createOutfit,
   getApiErrorMessage,
   getClothingItems,
+  sendOutfitFeedback,
   transcribeSpeech,
 } from '@/lib/api';
 import { clearAuthToken, getAuthToken } from '@/lib/auth-storage';
@@ -68,6 +69,7 @@ export default function StylistScreen() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [saved, setSaved] = useState<Record<string, boolean>>({});
+  const [votes, setVotes] = useState<Record<string, 'like' | 'dislike'>>({});
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
 
@@ -187,6 +189,48 @@ export default function StylistScreen() {
     }
   }
 
+  // Like / dislike teaches Stylista this user's taste (reinforcement learning on
+  // the server). Tapping the same button again clears the vote.
+  async function vote(
+    turn: Turn,
+    entry: AskStylistResult['recommendations'][number],
+    key: string,
+    action: 'like' | 'dislike',
+  ): Promise<void> {
+    if (!token) return;
+    const previous = votes[key];
+    const next = previous === action ? undefined : action;
+    setVotes((current) => {
+      const copy = { ...current };
+      if (next) copy[key] = next;
+      else delete copy[key];
+      return copy;
+    });
+    try {
+      await sendOutfitFeedback(
+        token,
+        { item_ids: entry.item_ids, template: entry.template, style: entry.style },
+        next ?? 'clear',
+        turn.answer.occasion,
+      );
+      setNotice(
+        next === 'like'
+          ? 'Thanks — Stylista will suggest more looks like this.'
+          : next === 'dislike'
+            ? 'Got it — Stylista will show fewer looks like this.'
+            : 'Your vote was cleared.',
+      );
+    } catch (voteError) {
+      setVotes((current) => {
+        const copy = { ...current };
+        if (previous) copy[key] = previous;
+        else delete copy[key];
+        return copy;
+      });
+      await handleError(voteError);
+    }
+  }
+
   const busy = asking || transcribing;
 
   return (
@@ -258,16 +302,48 @@ export default function StylistScreen() {
                         • {reason}
                       </Text>
                     ))}
-                    <Pressable
-                      accessibilityRole="button"
-                      disabled={saved[key]}
-                      onPress={() => void save(turn, entry.item_ids, index)}
-                      style={({ pressed }) => [styles.secondary, pressed && styles.pressed]}
-                    >
-                      <Text style={styles.secondaryText}>
-                        {saved[key] ? 'Saved ✓' : 'Save outfit'}
-                      </Text>
-                    </Pressable>
+                    <View style={styles.actions}>
+                      <Pressable
+                        accessibilityLabel={`Like look ${index + 1}`}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: votes[key] === 'like' }}
+                        onPress={() => void vote(turn, entry, key, 'like')}
+                        style={({ pressed }) => [
+                          styles.voteButton,
+                          votes[key] === 'like' && styles.voteLiked,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Text style={[styles.voteText, votes[key] === 'like' && styles.voteTextActive]}>
+                          👍 {votes[key] === 'like' ? 'Liked' : 'Like'}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityLabel={`Dislike look ${index + 1}`}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: votes[key] === 'dislike' }}
+                        onPress={() => void vote(turn, entry, key, 'dislike')}
+                        style={({ pressed }) => [
+                          styles.voteButton,
+                          votes[key] === 'dislike' && styles.voteDisliked,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Text style={[styles.voteText, votes[key] === 'dislike' && styles.voteTextActive]}>
+                          👎 {votes[key] === 'dislike' ? 'Disliked' : 'Dislike'}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={saved[key]}
+                        onPress={() => void save(turn, entry.item_ids, index)}
+                        style={({ pressed }) => [styles.secondary, styles.saveButton, pressed && styles.pressed]}
+                      >
+                        <Text style={styles.secondaryText}>
+                          {saved[key] ? 'Saved ✓' : 'Save outfit'}
+                        </Text>
+                      </Pressable>
+                    </View>
                   </View>
                 );
               })}
@@ -425,6 +501,21 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   secondaryText: { color: palette.charcoal, fontWeight: '600' },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  saveButton: { flexGrow: 1 },
+  voteButton: {
+    alignItems: 'center',
+    borderColor: '#E4D9CD',
+    borderRadius: 999,
+    borderWidth: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  voteLiked: { backgroundColor: palette.charcoal, borderColor: palette.charcoal },
+  voteDisliked: { backgroundColor: '#8A4B4B', borderColor: '#8A4B4B' },
+  voteText: { color: palette.charcoal, fontSize: 14, fontWeight: '600' },
+  voteTextActive: { color: palette.white },
   thinking: { alignItems: 'center', flexDirection: 'row', gap: 10 },
   thinkingText: { color: palette.charcoal, fontSize: 15, fontWeight: '600' },
   notice: { color: palette.success, fontSize: 13 },

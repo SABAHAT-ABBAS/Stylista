@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AuthenticatedClothingImage } from '@/components/authenticated-clothing-image';
+import { DummyOutfitComposition } from '@/components/dummy-outfit-composition';
 import { authPalette } from '@/components/auth-ui';
 import { layoutFlatLay } from '@/lib/outfit-composition';
 import {
@@ -115,7 +116,7 @@ export function OutfitFlatLay({
               style={[styles.viewChip, view === option && styles.viewChipActive]}
             >
               <Text style={[styles.viewChipText, view === option && styles.viewChipTextActive]}>
-                {option === 'board' ? 'Board' : 'Mannequin'}
+                {option === 'board' ? 'Board' : 'Dress form'}
               </Text>
             </Pressable>
           ))}
@@ -218,21 +219,13 @@ export function OutfitFlatLay({
           ) : null}
         </View>
       ) : (
-        <View style={[styles.mannequinCard, compact && styles.mannequinCardCompact]}>
-          <Text style={[styles.mannequinTitle, compact && styles.mannequinTitleCompact]}>
-            Universal mannequin preview unavailable
-          </Text>
-          <Text style={styles.mannequinHint}>
-            No validated headless, gender-neutral dress-form asset or configured try-on worker is available.
-            The supplied mannequin is human-shaped, so it is not shown. No AI fitting is being claimed.
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setView('board')}
-            style={styles.secondaryButton}
-          >
-            <Text style={styles.secondaryButtonText}>View complete outfit board</Text>
-          </Pressable>
+        <View style={styles.formView}>
+          <DummyOutfitComposition embedded items={items} token={token} />
+          {!compact ? (
+            <Text style={styles.formCaption}>
+              Your pieces styled on a headless dress form — a 2D preview, not a realistic fitting.
+            </Text>
+          ) : null}
         </View>
       )}
     </View>
@@ -309,6 +302,16 @@ const styles = StyleSheet.create({
   loadingHint: {
     color: authPalette.muted,
     fontSize: 12,
+  },
+  formView: {
+    gap: 8,
+    width: '100%',
+  },
+  formCaption: {
+    color: authPalette.muted,
+    fontSize: 12,
+    lineHeight: 17,
+    textAlign: 'center',
   },
   mannequinCard: {
     alignItems: 'center',

@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, DateTime, Integer, String, UniqueConstraint
+from sqlalchemy import Boolean, Column, DateTime, Float, Integer, String, UnicodeText, UniqueConstraint
 from sqlalchemy.sql import func
 
 from database import Base
@@ -61,4 +61,36 @@ class ItemPreferenceFeedback(Base):
     ItemId = Column(Integer, nullable=False)
     Occasion = Column(String(50), nullable=True)
     Disliked = Column(Boolean, nullable=False, default=True)
+    CreatedAt = Column(DateTime, nullable=True, server_default=func.getdate())
+
+
+class UserTasteModel(Base):
+    """Each user's learned taste (reinforcement learning state, see
+    ml/inference/taste_bandit.py). One row per user, updated on feedback."""
+
+    __tablename__ = "UserTasteModel"
+    __table_args__ = {"schema": "dbo"}
+
+    UserId = Column(Integer, primary_key=True, autoincrement=False)
+    State = Column(UnicodeText, nullable=False)  # JSON posterior (A, b)
+    Updates = Column(Integer, nullable=False, default=0)
+    UpdatedAt = Column(
+        DateTime, nullable=True, server_default=func.getdate(), onupdate=func.getdate()
+    )
+
+
+class TasteEvent(Base):
+    """Log of every reward the taste learner received (for offline training
+    and evaluating new models against real user behaviour)."""
+
+    __tablename__ = "TasteEvents"
+    __table_args__ = {"schema": "dbo"}
+
+    EventId = Column(Integer, primary_key=True, autoincrement=True)
+    UserId = Column(Integer, nullable=False, index=True)
+    ItemKey = Column(String(400), nullable=False)
+    Action = Column(String(30), nullable=False)
+    Reward = Column(Float, nullable=False)
+    Occasion = Column(String(50), nullable=True)
+    Style = Column(String(20), nullable=True)
     CreatedAt = Column(DateTime, nullable=True, server_default=func.getdate())

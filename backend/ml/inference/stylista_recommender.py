@@ -31,10 +31,16 @@ WESTERN_ROLES = {
     "men_pants": "m_bottom", "men_denim": "m_bottom", "men_shorts": "m_shorts",
 }
 
+# Labels added by the V6 garment model.
+NEW_ROLES = {"shoes": "shoes", "heels": "w_shoes", "sandals_flats": "shoes", "bag": "bag", "scarf_hijab": "hijab"}
+
+
 def role_of(label):
     l = str(label).lower().replace("-", "_").replace(" ", "_")
     if l in WESTERN_ROLES:
         return WESTERN_ROLES[l]
+    if l in NEW_ROLES:
+        return NEW_ROLES[l]
     if "mojari" in l:
         return "m_shoes" if ("men" in l and "women" not in l) else "w_shoes"
     if "kurta" in l:

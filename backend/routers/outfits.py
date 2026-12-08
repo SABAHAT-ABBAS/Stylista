@@ -27,6 +27,7 @@ from schemas.outfit import (
     OutfitWriteRequest,
 )
 from security import get_current_user, get_db
+from ml_gate import gated
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/outfits", tags=["Outfits"])
@@ -219,6 +220,7 @@ def get_outfits(
     "/compatibility",
     response_model=OutfitCompatibilityResponse,
 )
+@gated
 def predict_outfit_compatibility(
     payload: OutfitCompatibilityRequest,
     db: Annotated[Session, Depends(get_db)],
@@ -314,6 +316,7 @@ def _hydrate_generated_entry(
 
 
 @router.post("/generate", response_model=GenerateOutfitsResponse)
+@gated
 def generate_outfits_for_selection(
     payload: GenerateOutfitsRequest,
     request: Request,
@@ -376,6 +379,7 @@ def generate_outfits_for_selection(
 
 
 @router.post("/ai-edit", response_model=OutfitAIEditResponse)
+@gated
 def ai_edit_outfit(
     payload: OutfitAIEditRequest,
     request: Request,
@@ -504,6 +508,15 @@ def create_outfit(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="The outfit could not be saved. Please try again.",
         ) from exc
+    # Saving an outfit is a strong "I like this" signal for the taste learner.
+    from services.taste_learning import record_signal
+
+    record_signal(
+        db, current_user.UserId, payload.item_ids,
+        "outfit_favorited" if payload.is_favorite else "outfit_saved",
+        occasion=payload.occasions[0] if payload.occasions else None,
+    )
+    db.refresh(outfit)
     return _outfit_response(db, outfit, request)
 
 
@@ -597,7 +610,21 @@ def update_outfit_favorite(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> OutfitResponse:
     outfit = _outfit_or_404(db, outfit_id, current_user.UserId)
+    was_favorite = bool(outfit.IsFavorite)
     outfit.IsFavorite = payload.is_favorite
     _commit_or_raise(db, "update favourite")
+    if bool(payload.is_favorite) != was_favorite:
+        from services.taste_learning import record_signal
+
+        item_ids = [
+            row.ItemId
+            for row in db.execute(
+                select(outfit_items.c.ItemId).where(outfit_items.c.OutfitId == outfit_id)
+            )
+        ]
+        record_signal(
+            db, current_user.UserId, item_ids,
+            "outfit_favorited" if payload.is_favorite else "outfit_unfavorited",
+        )
     db.refresh(outfit)
     return _outfit_response(db, outfit, request)

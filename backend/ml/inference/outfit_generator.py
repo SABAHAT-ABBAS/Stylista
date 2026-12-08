@@ -281,6 +281,7 @@ def evaluate_outfit(
     occasion: str | None = None,
     occasion_fit_score: float = 0.0,
     feedback: FeedbackProfile | None = None,
+    prediction: Mapping | None = None,
 ) -> dict:
     """Score one outfit using the LightGBM compatibility model and styling rules."""
     resolved = [resolve_slot(item) or "" for item in combo]
@@ -292,7 +293,8 @@ def evaluate_outfit(
             [{"color_1_hex": item.color_hex} for item in combo],
             resolved,
         )
-        prediction = predict_fn(features)
+        if prediction is None:
+            prediction = predict_fn(features)
         model_class = int(prediction["compatibility_class"])
         model_probability = float(prediction["score"])
     else:
@@ -314,6 +316,10 @@ def evaluate_outfit(
             feedback,
         )
 
+    taste_score = 0.0
+    if feedback is not None and is_structurally_valid:
+        taste_score = feedback.taste_bonus(combo, style_label, occasion)
+
     dress_code = 0.0
     kind = occasion_kind(occasion)
     if kind == "desi":
@@ -332,6 +338,7 @@ def evaluate_outfit(
         + 0.24 * float(occasion_fit_score)
         + dress_code
         + preference_score
+        + taste_score
     )
 
     display_reasons = list(reasons[:3])
@@ -341,6 +348,8 @@ def evaluate_outfit(
         display_reasons.append(f"Fits the {occasion} occasion.")
     if preference_score > 0.025:
         display_reasons.append("Aligned with preferences learned from your feedback.")
+    if taste_score > 0.05:
+        display_reasons.append("Matches the taste Stylista has learned from you.")
     elif preference_score < -0.025:
         display_reasons.append("Your previous feedback lowers this match.")
 
@@ -903,6 +912,18 @@ def generate_outfits_from_selection(
     combos = [rec[2] for rec in candidate_records]
     occasion_fit = _occasion_scores(combos, occasion, text_embedder)
 
+    from inference.recommendation import predict_all
+
+    multi = [i for i, (_, _, combo) in enumerate(candidate_records) if len(combo) >= 2]
+    batch_predictions = dict(zip(multi, predict_all(predict_fn, [
+        aggregate_outfit_features(
+            np.stack([item.embedding for item in candidate_records[i][2]]),
+            [{"color_1_hex": item.color_hex} for item in candidate_records[i][2]],
+            [resolve_slot(item) or "" for item in candidate_records[i][2]],
+        )
+        for i in multi
+    ])))
+
     scored_records: list[tuple[frozenset[int], frozenset[int], dict]] = []
     for index, (seed_key, core_key, combo) in enumerate(candidate_records):
         entry = evaluate_outfit(
@@ -912,6 +933,7 @@ def generate_outfits_from_selection(
             occasion=occasion,
             occasion_fit_score=float(occasion_fit[index]),
             feedback=feedback,
+            prediction=batch_predictions.get(index),
         )
         # Prefer richer complete outfits (3-4 pieces) over bare 2-piece outfits
         # when complementary wardrobe items exist and are compatible.

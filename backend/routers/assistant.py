@@ -24,6 +24,7 @@ from routers.recommendations import (
 )
 from schemas.recommendation import RecommendationEntry
 from security import get_current_user, get_db
+from ml_gate import gated
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/assistant", tags=["Ask Stylista"])
@@ -57,6 +58,7 @@ class TranscriptResponse(BaseModel):
 
 
 @router.post("/style", response_model=StyleAskResponse)
+@gated
 def ask_stylist(
     payload: StyleAskRequest,
     db: Annotated[Session, Depends(get_db)],

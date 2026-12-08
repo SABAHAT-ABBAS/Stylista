@@ -29,8 +29,10 @@ from schemas.recommendation import (
     InspirationResponse,
     RecommendationRequest,
     RecommendationResponse,
+    TasteSummaryResponse,
 )
 from security import get_current_user, get_db
+from ml_gate import file_digest, gated
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Recommendations"])
@@ -102,13 +104,36 @@ def _style_formality(style: str | None) -> int | None:
     return FORMALITY_NAMES.index(value) if value in FORMALITY_NAMES else None
 
 
+def _refresh_formality(item: ClothingItem, cache: Path, data) -> int:
+    """Re-rate an item's formality with the current prompts, using its cached
+    CLIP embedding (no image work), and update the cache file."""
+    from inference.clip_inference import extract_text_embeddings
+    from inference.garment_classifier import FORMALITY_VERSION, formality_level
+
+    label = getattr(item, "ModelLabel", None) or ""
+    try:
+        level = formality_level(label, data["embedding"], extract_text_embeddings)
+    except Exception:
+        return int(data["formality"])
+    try:
+        values = dict(data)
+        values["formality"] = np.array(level)
+        values["formality_version"] = np.array(FORMALITY_VERSION)
+        temporary = cache.with_suffix(".tmp.npz")
+        np.savez(temporary, **values)
+        temporary.replace(cache)
+    except OSError:
+        pass
+    return level
+
+
 def _wardrobe_items(rows: list[tuple[ClothingItem, str]]):
     """Build WardrobeItems with CLIP embeddings, dominant colours, pattern
     ("busy") and formality, cached on disk per item and image content so each
     photo is analysed only once."""
     from inference.clip_inference import extract_clip_embeddings, extract_text_embeddings
     from inference.color_inference import extract_dominant_color_records
-    from inference.garment_classifier import busy_score, formality_level
+    from inference.garment_classifier import FORMALITY_VERSION, busy_score, formality_level
     from inference.recommendation import WardrobeItem
 
     FEATURE_CACHE_DIRECTORY.mkdir(parents=True, exist_ok=True)
@@ -138,15 +163,19 @@ def _wardrobe_items(rows: list[tuple[ClothingItem, str]]):
         if image is None:
             skipped.append(item.ItemId)
             continue
-        source = image.read_bytes()
-        digest = hashlib.sha256(source).hexdigest()
+        digest = file_digest(image)
         cache = FEATURE_CACHE_DIRECTORY / f"{item.ItemId}-{digest[:16]}-v2.npz"
         cutout = CUTOUT_DIRECTORY / f"{item.ItemId}-{digest}.png"
         if cache.is_file():
-            data = np.load(cache, allow_pickle=False)
+            with np.load(cache, allow_pickle=False) as npz:  # closed before any rewrite (Windows)
+                data = {name: npz[name] for name in npz.files}
+            formality = data["formality"]
+            version = int(data["formality_version"]) if "formality_version" in data else 0
+            if version < FORMALITY_VERSION:
+                formality = _refresh_formality(item, cache, data)
             ready.append(_build(
                 item, category_name, data["embedding"], data["color_hex"],
-                data["color_name"], data["busy"], data["formality"],
+                data["color_name"], data["busy"], formality,
             ))
         else:
             pending.append((item, category_name, image, cache, cutout if cutout.is_file() else None))
@@ -172,6 +201,7 @@ def _wardrobe_items(rows: list[tuple[ClothingItem, str]]):
                 color_name=np.array(color.get("color_1_name") or ""),
                 busy=np.array(busy),
                 formality=np.array(auto_formality),
+                formality_version=np.array(FORMALITY_VERSION),
             )
             ready.append(_build(
                 item, category_name, embedding, color["color_1_hex"],
@@ -203,7 +233,7 @@ def _inspiration_wardrobe_embeddings(
                 raise ClipInferenceError(
                     f"Image for wardrobe item {wardrobe_item.item_id} is unavailable."
                 )
-            digest = hashlib.sha256(image_path.read_bytes()).hexdigest()
+            digest = file_digest(image_path)
             cutout = CUTOUT_DIRECTORY / f"{row.ItemId}-{digest}.png"
             source_path = cutout if cutout.is_file() else image_path
             with Image.open(source_path) as source:
@@ -229,6 +259,7 @@ def _feedback_profile(
     user_id: int,
     wardrobe_items=None,
     occasion: str | None = None,
+    seed: int | None = None,
 ):
     from inference.category_inference import CategoryInferenceError, resolve_category
     from inference.recommendation import (
@@ -330,6 +361,9 @@ def _feedback_profile(
             and normalize_occasion(row.Occasion) == normalized_occasion
         ):
             profile.item_dislikes.add(row.ItemId)
+    from services.taste_learning import taste_scorer
+
+    profile.taste = taste_scorer(db, user_id, seed)
     return profile
 
 
@@ -357,6 +391,7 @@ async def _read_query_image(upload: UploadFile) -> Path:
 
 
 @router.post("/recommendations", response_model=RecommendationResponse)
+@gated
 def get_recommendations(
     payload: RecommendationRequest,
     db: Annotated[Session, Depends(get_db)],
@@ -383,7 +418,8 @@ def get_recommendations(
             predict,
             occasion=payload.occasion,
             feedback=_feedback_profile(
-                db, current_user.UserId, items, occasion=payload.occasion
+                db, current_user.UserId, items, occasion=payload.occasion,
+                seed=payload.variation_seed,
             ),
             text_embedder=extract_text_embeddings,
             max_results=payload.max_results,
@@ -524,6 +560,13 @@ def save_feedback(
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "Feedback could not be saved."
         ) from exc
+    # Reinforcement learning: this reaction is a reward for the user's taste model.
+    from services.taste_learning import record_signal
+
+    record_signal(
+        db, current_user.UserId, payload.item_ids, action,
+        occasion=payload.occasion, style=payload.style,
+    )
     return FeedbackResponse(
         item_ids=sorted(set(payload.item_ids)),
         liked={"like": True, "dislike": False}.get(action),
@@ -585,7 +628,21 @@ def reset_feedback(
     db.query(ItemPreferenceFeedback).filter(
         ItemPreferenceFeedback.UserId == current_user.UserId
     ).delete()
+    from services.taste_learning import reset as reset_taste
+
+    reset_taste(db, current_user.UserId)
     db.commit()
+
+
+@router.get("/recommendations/taste", response_model=TasteSummaryResponse)
+def get_taste_summary(
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> TasteSummaryResponse:
+    """What the personal taste model has learned so far (for the app)."""
+    from services.taste_learning import summary
+
+    return TasteSummaryResponse(**summary(db, current_user.UserId))
 
 
 @router.post("/recommendations/inspiration", response_model=InspirationResponse)

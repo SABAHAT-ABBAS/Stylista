@@ -1,0 +1,65 @@
+{
+  "RUN_NAME": "Stylista_V6",
+  "INPUT_ROOT": "/kaggle/input",
+  "WORK_ROOT": "/kaggle/working",
+  "WORK": "/kaggle/working/Stylista_V6",
+  "CACHE_DIR": "/kaggle/working/stylista_cache_256",
+  "DRIVE_REMOTE": "gdrive",
+  "DRIVE_DIR": "Stylista/Stylista_V6",
+  "RCLONE_SECRET": "RCLONE_CONF",
+  "ARCHS": [
+    "efficientnet_b0"
+  ],
+  "EPOCHS_BY_ARCH": {
+    "efficientnet_b0": 10,
+    "efficientnet_b2": 10,
+    "mobilenet_v2": 10,
+    "clip_vit_b32": 6
+  },
+  "LR_BY_ARCH": {
+    "efficientnet_b0": [
+      0.0002,
+      0.001
+    ],
+    "efficientnet_b2": [
+      0.0003,
+      0.001
+    ],
+    "mobilenet_v2": [
+      0.0003,
+      0.001
+    ],
+    "clip_vit_b32": [
+      1e-05,
+      0.001
+    ]
+  },
+  "BATCH_SIZE": 64,
+  "WEIGHT_DECAY": 0.01,
+  "LABEL_SMOOTH": 0.1,
+  "PATIENCE": 4,
+  "GENDER_LOSS_WEIGHT": 0.3,
+  "P_CUTOUT": 0.6,
+  "CACHE_SHORT": 256,
+  "DESI_TRAIN_PER_CLASS": 3000,
+  "FPI_MAX_PER_CLASS": 2500,
+  "MIN_TRAIN_PER_CLASS": 30,
+  "LIMIT_PER_SOURCE": 0,
+  "NUM_WORKERS": 4,
+  "CACHE_PROCS": 8,
+  "SEED": 42,
+  "MAX_HOURS": 11.0,
+  "FRESH_START": false,
+  "USE_IMAT": true,
+  "IMAT_REPO": "datasets/Marqo/iMaterialist",
+  "IMAT_LOCAL_GLOB": null,
+  "IMAT_TOP_UP_TO": 1500,
+  "IMAT_MAX_PER_CLASS": 800,
+  "IMAT_MIN_SIDE": 128,
+  "IMAT_BUDGET_MIN": 25.0,
+  "IMAT_SHARD_TIMEOUT": 180,
+  "IMAT_THREADS": 4,
+  "MAN_DIR": "/kaggle/working/Stylista_V6/manifests",
+  "RES_DIR": "/kaggle/working/Stylista_V6/results",
+  "LOG_DIR": "/kaggle/working/Stylista_V6/logs"
+}
