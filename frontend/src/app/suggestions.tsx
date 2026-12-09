@@ -18,7 +18,7 @@ import { AppNavigationDrawer } from '@/components/app-navigation-drawer';
 import { AuthMessage, authPalette as palette } from '@/components/auth-ui';
 import { AuthenticatedClothingImage } from '@/components/authenticated-clothing-image';
 import { OutfitFlatLay } from '@/components/outfit-flat-lay';
-import { uniqueOutfitsByItems } from '@/lib/recommendation-results';
+import { removeItemIds, uniqueOutfitsByItems } from '@/lib/recommendation-results';
 import { slotFor } from '@/lib/outfit-body-layout';
 import {
   inspirationRoleForItem,
@@ -99,6 +99,9 @@ export default function SuggestionsScreen() {
   }, []);
   const [votes, setVotes] = useState<Record<string, SuggestionVote>>({});
   const [removedSuggestionItems, setRemovedSuggestionItems] = useState<
+    Record<string, number[]>
+  >({});
+  const [removedInspirationMatches, setRemovedInspirationMatches] = useState<
     Record<string, number[]>
   >({});
   const [savingKey, setSavingKey] = useState('');
@@ -365,6 +368,7 @@ export default function SuggestionsScreen() {
       });
       setInspiration(result);
       setActiveInspirationIds(result.suggested_outfit_item_ids);
+      setRemovedInspirationMatches({});
     } catch (requestError) {
       await handleAuthError(requestError);
     } finally {
@@ -378,6 +382,7 @@ export default function SuggestionsScreen() {
       await resetOutfitFeedback(token);
       setVotes({});
       setRemovedSuggestionItems({});
+      setRemovedInspirationMatches({});
       setNotice('Your likes and dislikes were cleared.');
     } catch (requestError) {
       await handleAuthError(requestError);
@@ -416,6 +421,10 @@ export default function SuggestionsScreen() {
         : current;
       return replaceInspirationSelection(base, id, items);
     });
+  }
+
+  function removeInspirationItem(id: number): void {
+    setActiveInspirationIds((current) => removeItemIds(current, [id]));
   }
 
   function renderPieces(
@@ -461,6 +470,7 @@ export default function SuggestionsScreen() {
                 <Pressable
                   accessibilityLabel={`Remove ${item ? item.ItemName || item.CategoryName : `item ${id}`} from this suggestion`}
                   accessibilityRole="button"
+                  hitSlop={8}
                   onPress={() => onRemove(id)}
                   style={styles.removePiece}
                 >
@@ -583,7 +593,7 @@ export default function SuggestionsScreen() {
           const current = votes[key] ?? null;
           const occasionVote = votes[occasionKey] ?? null;
           const hiddenItems = new Set(removedSuggestionItems[removalKey] ?? []);
-          const visibleItemIds = entry.item_ids.filter((id) => !hiddenItems.has(id));
+          const visibleItemIds = removeItemIds(entry.item_ids, [...hiddenItems]);
           return (
             <View key={key} style={styles.card}>
               <Text style={styles.cardTitle}>
@@ -646,23 +656,28 @@ export default function SuggestionsScreen() {
               <View style={styles.inspirationRow}>
                 <View style={styles.inspirationColumn}>
                   <Text style={styles.groupTitle}>Your inspiration</Text>
-                  <Image
-                    accessibilityLabel="Your inspiration photo"
-                    resizeMode="cover"
-                    source={{ uri: inspirationUri }}
-                    style={styles.inspirationImage}
-                  />
+                  <View style={styles.inspirationFrame}>
+                    <Image
+                      accessibilityLabel="Your inspiration photo"
+                      resizeMode="contain"
+                      source={{ uri: inspirationUri }}
+                      style={styles.inspirationImage}
+                    />
+                  </View>
                 </View>
                 <Text style={styles.arrow}>→</Text>
                 <View style={styles.inspirationColumn}>
                   <Text style={styles.groupTitle}>From your wardrobe</Text>
                   {activeInspirationItems.length > 0 && token ? (
-                    <OutfitFlatLay
-                      compact
-                      key={inspirationBoardKey}
-                      items={activeInspirationItems}
-                      token={token}
-                    />
+                    <View style={styles.inspirationFrame}>
+                      <OutfitFlatLay
+                        compact
+                        key={inspirationBoardKey}
+                        items={activeInspirationItems}
+                        previewFrame
+                        token={token}
+                      />
+                    </View>
                   ) : (
                     <Text style={styles.hint}>No complete look found yet.</Text>
                   )}
@@ -672,7 +687,7 @@ export default function SuggestionsScreen() {
             {activeInspirationIds.length > 0 ? (
               <>
                 <Text style={styles.cardTitle}>Inspired outfit · tap an option below to swap</Text>
-                {renderPieces(activeInspirationIds)}
+                {renderPieces(activeInspirationIds, removeInspirationItem)}
                 <View style={styles.actions}>
                   <Chip
                     label="Save outfit"
@@ -684,10 +699,12 @@ export default function SuggestionsScreen() {
             ) : null}
             {inspiration.groups.map((group) => {
               const isFinishingGroup = group.category === 'finishing';
+              const hiddenMatchIds = removedInspirationMatches[group.category] ?? [];
               const matches = group.matches.filter((match) => {
                 const item = itemById.get(match.item_id);
                 return Boolean(
                   item
+                  && !hiddenMatchIds.includes(match.item_id)
                   && (isFinishingGroup
                     || activeInspirationRoles.has(inspirationRoleForItem(item))),
                 );
@@ -700,7 +717,10 @@ export default function SuggestionsScreen() {
                   </Text>
                   {renderPieces(
                     matches.map((match) => match.item_id),
-                    undefined,
+                    (itemId) => setRemovedInspirationMatches((current) => ({
+                      ...current,
+                      [group.category]: [...new Set([...(current[group.category] ?? []), itemId])],
+                    })),
                     (itemId) => selectInspirationItem(itemId, isFinishingGroup),
                   )}
                 </View>
@@ -812,12 +832,12 @@ const styles = StyleSheet.create({
   cardTitle: { fontSize: 16, fontWeight: '700', color: palette.charcoal },
   pieces: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
   piece: { width: 96, gap: 4, position: 'relative' },
-  pieceFrame: { borderRadius: 14, borderWidth: 2, borderColor: 'transparent' },
+  pieceFrame: { borderRadius: 14, borderWidth: 2, borderColor: 'transparent', overflow: 'visible', position: 'relative' },
   pieceSelected: { borderColor: palette.charcoal },
   pieceImage: { width: 96, height: 112, borderRadius: 12, backgroundColor: palette.background, overflow: 'hidden' },
-  removePiece: { position: 'absolute', top: 4, right: 4, zIndex: 2, width: 24, height: 24, borderRadius: 12, backgroundColor: palette.white, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: palette.border },
+  removePiece: { position: 'absolute', top: 4, right: 4, zIndex: 4, elevation: 4, width: 28, height: 28, borderRadius: 14, backgroundColor: palette.white, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: palette.border },
   removePieceText: { color: palette.rose, fontSize: 20, lineHeight: 22, fontWeight: '700' },
-  check: { position: 'absolute', top: 6, right: 6, width: 22, height: 22, borderRadius: 11, backgroundColor: palette.charcoal, alignItems: 'center', justifyContent: 'center' },
+  check: { position: 'absolute', bottom: 6, right: 6, zIndex: 3, elevation: 3, width: 22, height: 22, borderRadius: 11, backgroundColor: palette.charcoal, alignItems: 'center', justifyContent: 'center' },
   checkText: { color: palette.white, fontSize: 13, fontWeight: '700' },
   mixBar: { position: 'absolute', left: 16, right: 16, bottom: 24, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: palette.charcoal, borderRadius: 18, paddingVertical: 10, paddingHorizontal: 14 },
   mixBarText: { flex: 1, color: palette.white, fontSize: 13 },
@@ -836,9 +856,24 @@ const styles = StyleSheet.create({
   resetLink: { alignSelf: 'center', paddingVertical: 12 },
   addRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   addInput: { borderWidth: 1, borderColor: palette.border, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8, minWidth: 170, color: palette.charcoal, backgroundColor: palette.white },
-  inspirationRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
+  inspirationRow: { flexDirection: 'row', alignItems: 'stretch', gap: 6 },
   inspirationColumn: { flex: 1, gap: 6 },
-  inspirationImage: { width: '100%', aspectRatio: 0.62, borderRadius: 14, backgroundColor: palette.background },
-  arrow: { fontSize: 22, color: palette.muted, marginTop: 120 },
+  inspirationFrame: {
+    alignItems: 'center',
+    aspectRatio: 0.75,
+    backgroundColor: palette.background,
+    borderColor: palette.border,
+    borderRadius: 14,
+    borderWidth: 1,
+    overflow: 'hidden',
+    padding: 6,
+    width: '100%',
+  },
+  inspirationImage: {
+    borderRadius: 8,
+    height: '100%',
+    width: '100%',
+  },
+  arrow: { alignSelf: 'center', color: palette.muted, fontSize: 22 },
   resetText: { color: palette.rose, fontWeight: '600' },
 });

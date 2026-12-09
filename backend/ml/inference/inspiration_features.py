@@ -23,6 +23,7 @@ class InspirationRegion:
     image: Image.Image
     palette: tuple[str, ...]
     palette_weights: tuple[float, ...] = ()
+    palette_names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,7 @@ class InspirationFeatures:
     style: str | None = None
     formality: float | None = None
     palette_weights: Mapping[str, tuple[float, ...]] = field(default_factory=dict)
+    palette_names: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 def _mask_array(mask: np.ndarray | None, size: tuple[int, int]) -> np.ndarray | None:
@@ -78,6 +80,7 @@ def _masked_region(
         image=Image.fromarray(white_background, "RGB"),
         palette=tuple(color["hex"] for color in colors),
         palette_weights=tuple(float(weight) for weight in weights),
+        palette_names=tuple(color["name"] for color in colors),
     )
 
 
@@ -330,6 +333,9 @@ def extract_inspiration_features(image_path: Path) -> InspirationFeatures:
             silhouette=silhouette,
             palette_weights={
                 name: regions[name].palette_weights for name in names
+            },
+            palette_names={
+                name: regions[name].palette_names for name in names
             },
         )
     finally:

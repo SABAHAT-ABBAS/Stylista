@@ -346,6 +346,63 @@ class RecommendationTests(unittest.TestCase):
             {match["match_type"] for match in tops["matches"]},
         )
 
+    def test_inspiration_surfaces_exact_multicolor_shirt_after_three_candidates(self):
+        wardrobe = [
+            _item(index, "Tops", 1, color, style="western")
+            for index, color in (
+                (1, "#C81E28"),
+                (2, "#224488"),
+                (3, "#228844"),
+                (4, "#111111"),
+            )
+        ]
+        exact_shirt = WardrobeItem(
+            item_id=5,
+            category_name="Shirt",
+            label="Ivory shirt",
+            embedding=_vec(0),
+            color_hex="#111111",
+            color_name="Black",
+            db_color="Ivory / black",
+            style_name="western",
+            color_palette_hexes=("#F5F5F0", "#111111"),
+            color_palette_names=("White", "Black"),
+            color_palette_rgb=((245, 245, 240), (17, 17, 17)),
+            color_palette_weights=(0.85, 0.15),
+        )
+        bottom = _item(6, "Bottoms", 2, "#193796", style="western")
+        wardrobe.extend((exact_shirt, bottom))
+
+        result = match_inspiration(
+            _vec(0),
+            wardrobe,
+            inspiration_region_embeddings={
+                "whole": _vec(0),
+                "upper": _vec(0),
+                "lower": _vec(2),
+            },
+            inspiration_region_palettes={
+                "upper": ("#F5F5F0",),
+                "lower": ("#193796",),
+            },
+            inspiration_region_palette_names={
+                "upper": ("White",),
+                "lower": ("Blue",),
+            },
+            inspiration_region_palette_weights={
+                "upper": (1.0,),
+                "lower": (1.0,),
+            },
+            inspiration_silhouette="separates",
+            inspiration_style="western",
+        )
+
+        tops = next(group for group in result["groups"] if group["category"] == "tops")
+        self.assertEqual(5, tops["matches"][0]["item_id"])
+        self.assertIn(5, [match["item_id"] for match in tops["matches"]])
+        self.assertEqual("close_match", tops["matches"][0]["match_type"])
+        self.assertIn(5, result["suggested_outfit_item_ids"])
+
     def test_inspiration_matches_upper_and_lower_regions_not_background_palette(self):
         from PIL import Image
 

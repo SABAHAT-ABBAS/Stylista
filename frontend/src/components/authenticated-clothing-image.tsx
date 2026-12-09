@@ -132,7 +132,10 @@ export function AuthenticatedClothingImage({
               headers
             )
               .then((file) => file.uri)
-              .catch(() => null);
+            .catch(() => {
+              cutoutCache.delete(cacheKey);
+              return null;
+            });
             cutoutCache.set(cacheKey, cachedCutout);
           }
           const cutoutUri = await cachedCutout;

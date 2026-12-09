@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { registerHooks } from 'node:module';
+import path from 'node:path';
+import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+import ts from 'typescript';
+
+const frontendRoot = path.resolve(import.meta.dirname, '../../..');
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier.startsWith('@/')) {
+      const target = path.resolve(frontendRoot, 'src', `${specifier.slice(2)}.ts`);
+      return { url: pathToFileURL(target).href, shortCircuit: true };
+    }
+    return nextResolve(specifier, context);
+  },
+  load(url, context, nextLoad) {
+    if (url.endsWith('.ts')) {
+      const source = fs.readFileSync(new URL(url), 'utf8');
+      const output = ts.transpileModule(source, {
+        compilerOptions: {
+          module: ts.ModuleKind.ESNext,
+          target: ts.ScriptTarget.ES2022,
+        },
+      });
+      return { format: 'module', source: output.outputText, shortCircuit: true };
+    }
+    return nextLoad(url, context);
+  },
+});
+
+const { layoutFlatLay } = await import(
+  pathToFileURL(path.resolve(frontendRoot, 'src/lib/outfit-composition.ts')).href
+);
+
+function item(ItemId, CategoryName, ItemName = CategoryName) {
+  return { ItemId, CategoryName, ItemName };
+}
+
+test('flat-lay keeps core garments and all finishing pieces in separate bounded slots', () => {
+  const selected = [
+    item(1, 'Tops', 'Cotton shirt'),
+    item(2, 'Bottoms', 'Black trousers'),
+    item(3, 'Outerwear', 'Long coat'),
+    item(4, 'Hijab', 'Ivory hijab'),
+    item(5, 'Shoes', 'Low heels'),
+    item(6, 'Bags', 'Crossbody bag'),
+    item(7, 'Accessories', 'Watch'),
+  ];
+  const positions = layoutFlatLay(selected);
+
+  assert.deepEqual(
+    positions.map((position) => position.item.ItemId).sort((a, b) => a - b),
+    selected.map((piece) => piece.ItemId),
+  );
+  assert.ok(positions.every((position) =>
+    position.left >= 0
+    && position.top >= 0
+    && position.left + position.width <= 100
+    && position.top + position.height <= 100
+  ));
+
+  const side = positions.filter((position) => position.left >= 69);
+  for (let first = 0; first < side.length; first += 1) {
+    for (let second = first + 1; second < side.length; second += 1) {
+      const overlaps = side[first].top < side[second].top + side[second].height
+        && side[second].top < side[first].top + side[first].height;
+      assert.equal(overlaps, false);
+    }
+  }
+});

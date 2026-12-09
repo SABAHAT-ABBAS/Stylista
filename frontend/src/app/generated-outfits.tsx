@@ -17,7 +17,7 @@ import { AppNavigationDrawer } from '@/components/app-navigation-drawer';
 import { AuthMessage, authPalette as palette } from '@/components/auth-ui';
 import { AuthenticatedClothingImage } from '@/components/authenticated-clothing-image';
 import { OutfitFlatLay } from '@/components/outfit-flat-lay';
-import { uniqueOutfitsByItems } from '@/lib/recommendation-results';
+import { removeItemIds, uniqueOutfitsByItems } from '@/lib/recommendation-results';
 import {
   ApiError,
   ClothingItem,
@@ -59,6 +59,7 @@ type EditFeedbackState = {
 
 type CardState = {
   outfit: GeneratedOutfitEntry;
+  removedItemIds: number[];
   lockedItemIds: number[];
   previousOutfit: GeneratedOutfitEntry | null;
   instruction: string;
@@ -153,6 +154,7 @@ export default function GeneratedOutfitsScreen() {
         setCards(
           uniqueOutfitsByItems(generated.outfits).map((outfit) => ({
             outfit,
+            removedItemIds: [],
             lockedItemIds:
               outfit.selected_item_ids.length > 0
                 ? outfit.selected_item_ids
@@ -197,10 +199,26 @@ export default function GeneratedOutfitsScreen() {
       .filter((item): item is ClothingItem => Boolean(item));
   }
 
+  function getVisibleItemIds(card: CardState): number[] {
+    return removeItemIds(card.outfit.item_ids, card.removedItemIds);
+  }
+
+  function removeGeneratedItem(index: number, itemId: number): void {
+    updateCard(index, (current) => ({
+      ...current,
+      removedItemIds: current.removedItemIds.includes(itemId)
+        ? current.removedItemIds
+        : [...current.removedItemIds, itemId],
+      vote: null,
+      savedOutfitId: null,
+    }));
+  }
+
   async function handleVote(index: number, action: 'like' | 'dislike'): Promise<void> {
     if (!token) return;
     const card = cards[index];
-    if (!card || card.outfit.item_ids.length < 2) return;
+    const itemIds = card ? getVisibleItemIds(card) : [];
+    if (!card || itemIds.length < 2) return;
 
     const previous = card.vote;
     const undo = previous === action;
@@ -210,7 +228,7 @@ export default function GeneratedOutfitsScreen() {
       await sendOutfitFeedback(
         token,
         {
-          item_ids: card.outfit.item_ids,
+          item_ids: itemIds,
           template: card.outfit.template,
           style: card.outfit.style,
         },
@@ -232,7 +250,8 @@ export default function GeneratedOutfitsScreen() {
   async function handleSaveOutfit(index: number): Promise<void> {
     if (!token) return;
     const card = cards[index];
-    if (!card || card.saving) return;
+    const itemIds = card ? getVisibleItemIds(card) : [];
+    if (!card || card.saving || itemIds.length === 0) return;
 
     updateCard(index, (current) => ({ ...current, saving: true }));
     setError('');
@@ -247,7 +266,7 @@ export default function GeneratedOutfitsScreen() {
         occasions: [occasion ?? 'Casual'],
         description: card.outfit.reasons.slice(0, 2).join(' ').slice(0, 500),
         is_favorite: card.vote === 'like',
-        item_ids: card.outfit.item_ids,
+        item_ids: itemIds,
       });
       updateCard(index, (current) => ({
         ...current,
@@ -268,6 +287,17 @@ export default function GeneratedOutfitsScreen() {
     if (!token) return;
     const card = cards[index];
     if (!card || card.editing) return;
+    const currentItemIds = getVisibleItemIds(card);
+    if (currentItemIds.length === 0) {
+      updateCard(index, (current) => ({
+        ...current,
+        editFeedback: {
+          type: 'info',
+          message: 'Keep at least one piece in the suggestion before editing it.',
+        },
+      }));
+      return;
+    }
 
     const instruction = (overrideText ?? card.instruction).trim();
     if (instruction.length < 2) {
@@ -290,9 +320,9 @@ export default function GeneratedOutfitsScreen() {
 
     try {
       const result = await editOutfitWithAI(token, {
-        current_item_ids: card.outfit.item_ids,
+        current_item_ids: currentItemIds,
         instruction,
-        locked_item_ids: card.lockedItemIds,
+        locked_item_ids: removeItemIds(card.lockedItemIds, card.removedItemIds),
         occasion,
       });
 
@@ -308,6 +338,7 @@ export default function GeneratedOutfitsScreen() {
           ...current,
           previousOutfit: current.outfit,
           outfit: updatedOutfit,
+          removedItemIds: [],
           lockedItemIds: updatedLocked,
           instruction: '',
           editing: false,
@@ -496,11 +527,18 @@ export default function GeneratedOutfitsScreen() {
 
               {cards.map((card, index) => {
                 const { outfit } = card;
-                const outfitItems = resolveOutfitItems(outfit);
+                const visibleItemIds = getVisibleItemIds(card);
+                const visibleItemSet = new Set(visibleItemIds);
+                const outfitItems = resolveOutfitItems(outfit).filter((item) =>
+                  visibleItemSet.has(item.ItemId),
+                );
                 const selectedSet = new Set(outfit.selected_item_ids);
                 const compatPercent = Math.round(outfit.compatibility_score * 100);
+                const matchIsCurrent = visibleItemIds.length === outfit.item_ids.length;
                 const modelScoreText =
-                  outfit.piece_count >= 2 ? outfit.model_probability.toFixed(2) : '—';
+                  outfitItems.length >= 2 && matchIsCurrent
+                    ? outfit.model_probability.toFixed(2)
+                    : '—';
 
                 return (
                   <View
@@ -513,12 +551,12 @@ export default function GeneratedOutfitsScreen() {
                           Outfit {outfit.outfit_number}
                         </Text>
                         <Text style={styles.outfitMeta}>
-                          {outfit.piece_count}{' '}
-                          {outfit.piece_count === 1 ? 'piece' : 'pieces'}
+                          {outfitItems.length}{' '}
+                          {outfitItems.length === 1 ? 'piece' : 'pieces'}
                           {outfit.style ? ` · ${outfit.style}` : ''}
                         </Text>
                       </View>
-                      {outfit.piece_count >= 2 ? (
+                      {outfit.piece_count >= 2 && matchIsCurrent ? (
                         <View style={styles.scoreBadge}>
                           <Text style={styles.scorePercent}>{compatPercent}%</Text>
                           <Text style={styles.scoreLabel}>MATCH</Text>
@@ -528,6 +566,11 @@ export default function GeneratedOutfitsScreen() {
 
                     {token && outfitItems.length > 0 ? (
                       <OutfitFlatLay compact items={outfitItems} token={token} />
+                    ) : null}
+                    {outfitItems.length === 0 ? (
+                      <Text style={styles.emptyPiecesText}>
+                        All pieces were removed from this suggestion.
+                      </Text>
                     ) : null}
 
                     <View style={styles.piecesGrid}>
@@ -561,6 +604,16 @@ export default function GeneratedOutfitsScreen() {
                                   {isSelected ? 'Selected' : 'Added'}
                                 </Text>
                               </View>
+                              <Pressable
+                                accessibilityLabel={`Remove ${item.ItemName || item.CategoryName} from Outfit ${outfit.outfit_number}`}
+                                accessibilityRole="button"
+                                disabled={card.editing || card.saving}
+                                hitSlop={8}
+                                onPress={() => removeGeneratedItem(index, item.ItemId)}
+                                style={styles.removePieceButton}
+                              >
+                                <Text style={styles.removePieceText}>×</Text>
+                              </Pressable>
                             </View>
                             <Text numberOfLines={2} style={styles.pieceName}>
                               {item.ItemName || item.CategoryName}
@@ -581,7 +634,7 @@ export default function GeneratedOutfitsScreen() {
                             • {reason}
                           </Text>
                         ))}
-                        {outfit.piece_count >= 2 ? (
+                        {outfit.piece_count >= 2 && matchIsCurrent ? (
                           <Text style={styles.modelNote}>
                             Compatibility model estimate: {modelScoreText}
                           </Text>
@@ -593,7 +646,7 @@ export default function GeneratedOutfitsScreen() {
                       <Pressable
                         accessibilityRole="button"
                         accessibilityState={{ selected: card.vote === 'like' }}
-                        disabled={outfit.item_ids.length < 2}
+                        disabled={visibleItemIds.length < 2}
                         onPress={() => void handleVote(index, 'like')}
                         style={[
                           styles.actionChip,
@@ -613,7 +666,7 @@ export default function GeneratedOutfitsScreen() {
                       <Pressable
                         accessibilityRole="button"
                         accessibilityState={{ selected: card.vote === 'dislike' }}
-                        disabled={outfit.item_ids.length < 2}
+                        disabled={visibleItemIds.length < 2}
                         onPress={() => void handleVote(index, 'dislike')}
                         style={[
                           styles.actionChip,
@@ -632,7 +685,11 @@ export default function GeneratedOutfitsScreen() {
 
                       <Pressable
                         accessibilityRole="button"
-                        disabled={card.saving || card.savedOutfitId !== null}
+                        disabled={
+                          visibleItemIds.length === 0
+                          || card.saving
+                          || card.savedOutfitId !== null
+                        }
                         onPress={() => void handleSaveOutfit(index)}
                         style={[
                           styles.saveChip,
@@ -650,10 +707,11 @@ export default function GeneratedOutfitsScreen() {
 
                       <Pressable
                         accessibilityRole="button"
+                        disabled={visibleItemIds.length === 0}
                         onPress={() =>
                           router.push({
                             pathname: '/outfit-builder',
-                            params: { itemIds: outfit.item_ids.join(',') },
+                            params: { itemIds: visibleItemIds.join(',') },
                           })
                         }
                         style={styles.actionChip}
@@ -1038,6 +1096,32 @@ const styles = StyleSheet.create({
   pieceImage: {
     height: '100%',
     width: '100%',
+  },
+  removePieceButton: {
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderColor: palette.border,
+    borderRadius: 14,
+    borderWidth: 1,
+    elevation: 5,
+    height: 28,
+    justifyContent: 'center',
+    position: 'absolute',
+    right: 4,
+    top: 4,
+    width: 28,
+    zIndex: 5,
+  },
+  removePieceText: {
+    color: palette.rose,
+    fontSize: 20,
+    fontWeight: '700',
+    lineHeight: 22,
+  },
+  emptyPiecesText: {
+    color: palette.muted,
+    fontSize: 13,
+    paddingVertical: 8,
   },
   sourceBadge: {
     borderRadius: 6,

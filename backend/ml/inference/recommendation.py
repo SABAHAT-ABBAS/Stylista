@@ -124,6 +124,10 @@ class WardrobeItem:
     formality: int = 0  # 0 casual, 1 semi-formal, 2 festive, 3 bridal
     db_color: str | None = None
     style_name: str | None = None
+    color_palette_hexes: tuple[str, ...] = ()
+    color_palette_names: tuple[str, ...] = ()
+    color_palette_rgb: tuple[tuple[int, int, int], ...] = ()
+    color_palette_weights: tuple[float, ...] = ()
 
 
 @dataclass
@@ -1318,6 +1322,7 @@ def match_inspiration(
     inspiration_color_hexes: Sequence[str] = (),
     inspiration_region_embeddings: Mapping[str, np.ndarray] | None = None,
     inspiration_region_palettes: Mapping[str, Sequence[str]] | None = None,
+    inspiration_region_palette_names: Mapping[str, Sequence[str]] | None = None,
     inspiration_region_palette_weights: Mapping[str, Sequence[float]] | None = None,
     inspiration_silhouette: str = "unknown",
     inspiration_formality: float | None = None,
@@ -1333,6 +1338,7 @@ def match_inspiration(
         for name, embedding in (inspiration_region_embeddings or {}).items()
     }
     region_palettes = inspiration_region_palettes or {}
+    region_palette_names = inspiration_region_palette_names or {}
     region_palette_weights = inspiration_region_palette_weights or {}
     palette = list(dict.fromkeys(
         color for color in [*inspiration_color_hexes, inspiration_color_hex]
@@ -1362,11 +1368,6 @@ def match_inspiration(
             target_palette = list(region_palettes.get("whole", ())) or palette
         if not target_palette:
             return 0.5
-        item_lab = np.asarray(lab(item.color_hex))
-        distances = np.asarray([
-            float(np.linalg.norm(item_lab - lab(target)))
-            for target in target_palette
-        ])
         weights = np.asarray(
             region_palette_weights.get(region, ()),
             dtype=np.float64,
@@ -1375,8 +1376,53 @@ def match_inspiration(
             weights = np.full(len(target_palette), 1.0 / len(target_palette))
         else:
             weights = weights / weights.sum()
+        item_palette = list(item.color_palette_hexes) or [item.color_hex]
+        item_weights = np.asarray(item.color_palette_weights, dtype=np.float64)
+        if item_weights.size != len(item_palette) or float(item_weights.sum()) <= 0:
+            item_weights = np.full(len(item_palette), 1.0 / len(item_palette))
+        else:
+            item_weights = item_weights / item_weights.sum()
+        distances = np.asarray([
+            [
+                float(np.linalg.norm(np.asarray(lab(item_hex)) - lab(target_hex)))
+                for item_hex in item_palette
+            ]
+            for target_hex in target_palette
+        ])
         color_similarities = np.exp(-distances / 35.0)
-        return float(np.dot(weights, color_similarities))
+        target_to_item = np.max(color_similarities, axis=1)
+        item_to_target = np.max(color_similarities, axis=0)
+        palette_fit = 0.5 * float(np.dot(weights, target_to_item))
+        palette_fit += 0.5 * float(np.dot(item_weights, item_to_target))
+
+        target_names = list(region_palette_names.get(region, ()))
+        if not target_names:
+            target_names = list(region_palette_names.get("whole", ()))
+        item_names = [
+            *item.color_palette_names,
+            item.color_name or "",
+            item.db_color or "",
+        ]
+        if target_names and any(item_names):
+            aliases = {
+                "beige": "brown", "burgundy": "red", "charcoal": "gray",
+                "cream": "white", "grey": "gray", "ivory": "white",
+                "maroon": "red", "navy": "blue", "offwhite": "white",
+                "tan": "brown", "teal": "blue",
+            }
+
+            def color_tokens(names):
+                tokens = {
+                    token.strip(" ,;/")
+                    for name in names
+                    for token in _normalize(str(name)).replace("/", " ").split()
+                    if token.strip(" ,;/")
+                }
+                return {aliases.get(token, token) for token in tokens}
+
+            name_fit = float(bool(color_tokens(target_names) & color_tokens(item_names)))
+            return 0.9 * palette_fit + 0.1 * name_fit
+        return palette_fit
 
     def item_region(item: WardrobeItem) -> str:
         category = _resolve(item)
@@ -1431,6 +1477,7 @@ def match_inspiration(
         return 0.5
 
     by_category: dict[str, list[dict]] = {}
+    item_similarity_by_id: dict[int, float] = {}
     items_by_id = {item.item_id: item for item in items}
     for item in items:
         resolved = _resolve(item)
@@ -1443,18 +1490,19 @@ def match_inspiration(
         clip_similarity = float(np.dot(
             region_embeddings.get(region, query), item_embedding
         ))
-        components = [(0.50, (clip_similarity + 1.0) / 2.0)]
+        components = [(0.42, (clip_similarity + 1.0) / 2.0)]
         if region_palettes.get(region) or region_palettes.get("whole") or palette:
-            components.append((0.32, color_fit(item, region)))
+            components.append((0.34, color_fit(item, region)))
         if inspiration_formality is not None:
-            components.append((0.10, item_formality_fit(item)))
+            components.append((0.08, item_formality_fit(item)))
         if inspiration_style:
-            components.append((0.06, item_style_fit(item)))
+            components.append((0.10, item_style_fit(item)))
         if inspiration_silhouette in {"full_body", "separates"}:
-            components.append((0.02, item_role_fit(item)))
+            components.append((0.06, item_role_fit(item)))
         similarity = sum(weight * fit for weight, fit in components) / sum(
             weight for weight, _ in components
         )
+        item_similarity_by_id[item.item_id] = similarity
         by_category.setdefault(resolved, []).append({
             "item_id": item.item_id,
             "label": item.label,
@@ -1481,7 +1529,11 @@ def match_inspiration(
             for item in combo
         )
         style = next(
-            (item.style_name for item in combo if item.style_name),
+            (
+                _normalize(item.style_name)
+                for item in combo
+                if _normalize(item.style_name or "") in {"desi", "western", "fusion"}
+            ),
             "desi" if is_desi else "western",
         )
         outfit_options.append((tuple(combo), style))
@@ -1490,6 +1542,21 @@ def match_inspiration(
     for item in items:
         if _resolve(item) == "all-body" and _is_valid([item]):
             add_inspiration_option((item,))
+
+    tops = [item for item in items if _resolve(item) == "tops"]
+    bottoms = [item for item in items if _resolve(item) == "bottoms"]
+    for source_items, partner_items in ((tops, bottoms), (bottoms, tops)):
+        for source_item in source_items:
+            partners = sorted(
+                partner_items,
+                key=lambda item: item_similarity_by_id.get(item.item_id, 0.0),
+                reverse=True,
+            )
+            for partner in partners:
+                combo = (source_item, partner)
+                if _is_valid(combo):
+                    add_inspiration_option(combo)
+                    break
 
     if "finishing" in region_embeddings or "finishing" in region_palettes:
         finishing_items = [
@@ -1664,7 +1731,15 @@ def match_inspiration(
             ranked_entries.append((combined_score, entry))
         ranked_entries.sort(key=lambda result: result[0], reverse=True)
         matches = []
-        for _, entry in ranked_entries[:per_category]:
+        retained = ranked_entries[:per_category]
+        retained_ids = {entry["item_id"] for _, entry in retained}
+        retained.extend(
+            (score, entry)
+            for score, entry in ranked_entries[per_category:]
+            if entry["similarity"] >= close_match_threshold
+            and entry["item_id"] not in retained_ids
+        )
+        for _, entry in retained:
             matches.append({
                 **entry,
                 "match_type": (

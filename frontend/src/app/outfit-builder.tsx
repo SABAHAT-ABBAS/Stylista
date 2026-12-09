@@ -1,5 +1,5 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -35,6 +35,7 @@ import {
 } from '@/lib/api';
 import { clearAuthToken, getAuthToken } from '@/lib/auth-storage';
 import { deriveFriendlyVerdict } from '@/lib/outfit-compatibility';
+import { removeItemIds } from '@/lib/recommendation-results';
 import { matchesClothingSearch } from '@/lib/wardrobe-search';
 
 const OCCASIONS: OutfitOccasion[] = [
@@ -91,6 +92,8 @@ export default function OutfitBuilderScreen() {
   const [searchText, setSearchText] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectionOpen, setSelectionOpen] = useState(false);
+  const [pageRecallVisible, setPageRecallVisible] = useState(false);
+  const [pickerRecallVisible, setPickerRecallVisible] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -105,6 +108,10 @@ export default function OutfitBuilderScreen() {
     error: '',
   });
   const compatibilityRequestIdRef = useRef(0);
+  const pageScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const pickerScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const pageScrollOffsetRef = useRef(0);
+  const selectedPreviewLayoutRef = useRef({ top: 0, bottom: 0 });
 
   const selectedItems = useMemo(() => {
     const itemsById = new Map(wardrobeItems.map((item) => [item.ItemId, item] as const));
@@ -122,6 +129,19 @@ export default function OutfitBuilderScreen() {
     compatibilityState.selectionKey === selectionKey ? compatibilityState.result : null;
   const compatibilityError =
     compatibilityState.selectionKey === selectionKey ? compatibilityState.error : '';
+
+  const updatePageRecallVisibility = useCallback(
+    (scrollOffset: number) => {
+      const shouldShow =
+        selectedItems.length > 0 && scrollOffset > selectedPreviewLayoutRef.current.bottom;
+      setPageRecallVisible((current) => current === shouldShow ? current : shouldShow);
+    },
+    [selectedItems.length],
+  );
+
+  useEffect(() => {
+    updatePageRecallVisibility(pageScrollOffsetRef.current);
+  }, [updatePageRecallVisibility]);
 
   useEffect(
     () => () => {
@@ -264,6 +284,12 @@ export default function OutfitBuilderScreen() {
     setSelectedItemIds((current) =>
       current.includes(itemId) ? current.filter((id) => id !== itemId) : [...current, itemId],
     );
+  }
+
+  function removeSelectedItem(itemId: number): void {
+    compatibilityRequestIdRef.current += 1;
+    setCheckingCompatibility(false);
+    setSelectedItemIds((current) => removeItemIds(current, [itemId]));
   }
 
   function moveItemInSelection(itemId: number, direction: -1 | 1): void {
@@ -419,7 +445,17 @@ export default function OutfitBuilderScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.flex}
       >
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          ref={pageScrollRef}
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          onScroll={(event) => {
+            const scrollOffset = event.nativeEvent.contentOffset.y;
+            pageScrollOffsetRef.current = scrollOffset;
+            updatePageRecallVisibility(scrollOffset);
+          }}
+          scrollEventThrottle={16}
+        >
           <View style={styles.header}>
             <AppNavigationDrawer />
             <Pressable
@@ -455,17 +491,25 @@ export default function OutfitBuilderScreen() {
             </View>
           ) : (
             <>
-              <View style={styles.sectionHeading}>
-                <Text style={styles.sectionTitle}>Flat-lay preview</Text>
-                <Text style={styles.countText}>{selectedItems.length} pieces</Text>
+              <View
+                onLayout={(event) => {
+                  const { y, height } = event.nativeEvent.layout;
+                  selectedPreviewLayoutRef.current = { top: y, bottom: y + height };
+                  updatePageRecallVisibility(pageScrollOffsetRef.current);
+                }}
+              >
+                <View style={styles.sectionHeading}>
+                  <Text style={styles.sectionTitle}>Flat-lay preview</Text>
+                  <Text style={styles.countText}>{selectedItems.length} pieces</Text>
+                </View>
+                {token ? (
+                  <OutfitFlatLay
+                    items={selectedItems}
+                    sizeAdjustments={sizeAdjustments}
+                    token={token}
+                  />
+                ) : null}
               </View>
-              {token ? (
-                <OutfitFlatLay
-                  items={selectedItems}
-                  sizeAdjustments={sizeAdjustments}
-                  token={token}
-                />
-              ) : null}
               {selectedItems.length > 0 ? (
                 <Pressable
                   accessibilityRole="button"
@@ -496,23 +540,42 @@ export default function OutfitBuilderScreen() {
                 <Text style={styles.sectionTitle}>Selected pieces</Text>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => setSelectionOpen(true)}
+                  onPress={() => {
+                    setPickerRecallVisible(false);
+                    setSelectionOpen(true);
+                  }}
                   style={styles.addButton}
                 >
                   <Text style={styles.addButtonText}>＋ ADD ITEMS</Text>
                 </Pressable>
               </View>
               {selectedItems.length > 0 ? (
-                <View style={styles.selectedList}>
+                <ScrollView
+                  contentContainerStyle={styles.selectedList}
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.selectedListScroll}
+                >
                   {selectedItems.map((item) => (
                     <View key={item.ItemId} style={styles.selectedItem}>
-                      {token ? (
-                        <AuthenticatedClothingImage
-                          item={item}
-                          token={token}
-                          style={styles.selectedImage}
-                        />
-                      ) : null}
+                      <View style={styles.selectedImageFrame}>
+                        {token ? (
+                          <AuthenticatedClothingImage
+                            item={item}
+                            token={token}
+                            style={styles.selectedImage}
+                          />
+                        ) : null}
+                        <Pressable
+                          accessibilityLabel={`Remove ${item.ItemName ?? item.CategoryName} from outfit`}
+                          accessibilityRole="button"
+                          hitSlop={8}
+                          onPress={() => removeSelectedItem(item.ItemId)}
+                          style={styles.selectedRemoveButton}
+                        >
+                          <Text style={styles.selectedRemoveText}>×</Text>
+                        </Pressable>
+                      </View>
                       <View style={styles.selectedDetails}>
                         <Text numberOfLines={1} style={styles.selectedName}>
                           {item.ItemName || 'Untitled piece'}
@@ -561,17 +624,9 @@ export default function OutfitBuilderScreen() {
                           </Pressable>
                         </View>
                       </View>
-                      <Pressable
-                        accessibilityLabel={`Remove ${item.ItemName ?? item.CategoryName}`}
-                        accessibilityRole="button"
-                        onPress={() => toggleItem(item.ItemId)}
-                        style={styles.removeButton}
-                      >
-                        <Text style={styles.removeText}>×</Text>
-                      </Pressable>
                     </View>
                   ))}
-                </View>
+                </ScrollView>
               ) : (
                 <Text style={styles.helperText}>
                   Add pieces from your wardrobe to build a look.
@@ -737,6 +792,21 @@ export default function OutfitBuilderScreen() {
         </ScrollView>
       </KeyboardAvoidingView>
 
+      {pageRecallVisible && selectedItems.length > 0 && token ? (
+        <SelectedItemsRecall
+          items={selectedItems}
+          placement="page"
+          token={token}
+          onRemove={removeSelectedItem}
+          onPress={() =>
+            pageScrollRef.current?.scrollTo({
+              y: Math.max(0, selectedPreviewLayoutRef.current.top - 12),
+              animated: true,
+            })
+          }
+        />
+      ) : null}
+
       <Modal
         animationType="slide"
         onRequestClose={handleCancelSelection}
@@ -767,6 +837,7 @@ export default function OutfitBuilderScreen() {
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.pickerChips}
+            style={styles.pickerCategoryScroll}
           >
             {pickerCategories.map((categoryName) => (
               <ChoiceChip
@@ -777,53 +848,74 @@ export default function OutfitBuilderScreen() {
               />
             ))}
           </ScrollView>
-          <ScrollView contentContainerStyle={styles.pickerList} keyboardShouldPersistTaps="handled">
-            {visiblePickerItems.length === 0 ? (
-              <View style={styles.stateCard}>
-                <Text style={styles.emptyTitle}>
-                  {wardrobeItems.length === 0
-                    ? 'No wardrobe items yet.'
-                    : 'No items match your search.'}
-                </Text>
-                <Text style={styles.mutedText}>
-                  Add clothing to your wardrobe or adjust your filters.
-                </Text>
-              </View>
-            ) : (
-              visiblePickerItems.map((item) => {
-                const selected = selectedItemIds.includes(item.ItemId);
-                return (
-                  <Pressable
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: selected }}
-                    key={item.ItemId}
-                    onPress={() => toggleItem(item.ItemId)}
-                    style={[styles.pickerItem, selected && styles.pickerItemSelected]}
-                  >
-                    {token ? (
-                      <AuthenticatedClothingImage
-                        item={item}
-                        token={token}
-                        style={styles.pickerImage}
-                      />
-                    ) : null}
-                    <View style={styles.selectedDetails}>
-                      <Text numberOfLines={1} style={styles.selectedName}>
-                        {item.ItemName || 'Untitled piece'}
-                      </Text>
-                      <Text numberOfLines={1} style={styles.mutedText}>
-                        {item.CategoryName}
-                        {item.Color ? ` · ${item.Color}` : ''}
-                      </Text>
-                    </View>
-                    <View style={[styles.selectionMark, selected && styles.selectionMarkSelected]}>
-                      <Text style={styles.selectionCheck}>{selected ? '✓' : ''}</Text>
-                    </View>
-                  </Pressable>
-                );
-              })
-            )}
-          </ScrollView>
+          <View style={styles.pickerListContainer}>
+            <ScrollView
+              ref={pickerScrollRef}
+              contentContainerStyle={styles.pickerList}
+              keyboardShouldPersistTaps="handled"
+              onScroll={(event) => {
+                const isScrolled = event.nativeEvent.contentOffset.y > 24;
+                setPickerRecallVisible((current) => current === isScrolled ? current : isScrolled);
+              }}
+              scrollEventThrottle={16}
+              style={styles.pickerScroll}
+            >
+              {visiblePickerItems.length === 0 ? (
+                <View style={styles.stateCard}>
+                  <Text style={styles.emptyTitle}>
+                    {wardrobeItems.length === 0
+                      ? 'No wardrobe items yet.'
+                      : 'No items match your search.'}
+                  </Text>
+                  <Text style={styles.mutedText}>
+                    Add clothing to your wardrobe or adjust your filters.
+                  </Text>
+                </View>
+              ) : (
+                visiblePickerItems.map((item) => {
+                  const selected = selectedItemIds.includes(item.ItemId);
+                  return (
+                    <Pressable
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: selected }}
+                      key={item.ItemId}
+                      onPress={() => toggleItem(item.ItemId)}
+                      style={[styles.pickerItem, selected && styles.pickerItemSelected]}
+                    >
+                      {token ? (
+                        <AuthenticatedClothingImage
+                          item={item}
+                          token={token}
+                          style={styles.pickerImage}
+                        />
+                      ) : null}
+                      <View style={styles.selectedDetails}>
+                        <Text numberOfLines={1} style={styles.selectedName}>
+                          {item.ItemName || 'Untitled piece'}
+                        </Text>
+                        <Text numberOfLines={1} style={styles.mutedText}>
+                          {item.CategoryName}
+                          {item.Color ? ` · ${item.Color}` : ''}
+                        </Text>
+                      </View>
+                      <View style={[styles.selectionMark, selected && styles.selectionMarkSelected]}>
+                        <Text style={styles.selectionCheck}>{selected ? '✓' : ''}</Text>
+                      </View>
+                    </Pressable>
+                  );
+                })
+              )}
+            </ScrollView>
+            {pickerRecallVisible && selectedItems.length > 0 && token ? (
+              <SelectedItemsRecall
+                items={selectedItems}
+                placement="picker"
+                token={token}
+                onRemove={removeSelectedItem}
+                onPress={() => pickerScrollRef.current?.scrollTo({ y: 0, animated: true })}
+              />
+            ) : null}
+          </View>
           <View style={styles.pickerFooter}>
             <ActionButton
               label={`ADD SELECTED ITEMS · ${selectedItemIds.length}`}
@@ -833,6 +925,85 @@ export default function OutfitBuilderScreen() {
         </SafeAreaView>
       </Modal>
     </SafeAreaView>
+  );
+}
+
+function SelectedItemsRecall({
+  items,
+  placement,
+  token,
+  onPress,
+  onRemove,
+}: {
+  items: ClothingItem[];
+  placement: 'page' | 'picker';
+  token: string;
+  onPress: () => void;
+  onRemove: (itemId: number) => void;
+}) {
+  const labels = items.slice(-2).map((item) => item.ItemName || item.CategoryName);
+
+  return (
+    <View
+      pointerEvents="box-none"
+      style={[
+        styles.selectionRecallPosition,
+        placement === 'page' ? styles.pageRecallPosition : styles.pickerRecallPosition,
+      ]}
+    >
+      <View style={styles.selectionRecall}>
+        <ScrollView
+          contentContainerStyle={styles.selectionRecallImages}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.selectionRecallScroll}
+        >
+          {items.map((item) => (
+            <View key={item.ItemId} style={styles.selectionRecallThumb}>
+              <Pressable
+                accessibilityHint={placement === 'page'
+                  ? 'Scroll back to your selected outfit preview'
+                  : 'Scroll back to the wardrobe list'}
+                accessibilityLabel={`${item.ItemName || item.CategoryName} selected`}
+                accessibilityRole="button"
+                onPress={onPress}
+              >
+                <AuthenticatedClothingImage
+                  item={item}
+                  token={token}
+                  style={styles.selectionRecallImage}
+                />
+              </Pressable>
+              <Pressable
+                accessibilityLabel={`Remove ${item.ItemName || item.CategoryName} from outfit`}
+                accessibilityRole="button"
+                hitSlop={6}
+                onPress={() => onRemove(item.ItemId)}
+                style={styles.selectionRecallRemove}
+              >
+                <Text style={styles.selectionRecallRemoveText}>×</Text>
+              </Pressable>
+            </View>
+          ))}
+        </ScrollView>
+        <Pressable
+          accessibilityHint={placement === 'page'
+            ? 'Scroll back to your selected outfit preview'
+            : 'Scroll back to the wardrobe list'}
+          accessibilityLabel={`${items.length} selected: ${labels.join(', ')}`}
+          accessibilityRole="button"
+          onPress={onPress}
+          style={styles.selectionRecallText}
+        >
+          <Text style={styles.selectionRecallCount}>
+            {items.length} {items.length === 1 ? 'piece' : 'pieces'} selected
+          </Text>
+          <Text numberOfLines={1} style={styles.selectionRecallLabels}>
+            {labels.join(' · ')}
+          </Text>
+        </Pressable>
+      </View>
+    </View>
   );
 }
 
@@ -986,6 +1157,86 @@ const styles = StyleSheet.create({
     padding: 22,
     paddingBottom: 44,
   },
+  selectionRecallPosition: {
+    position: 'absolute',
+    right: 16,
+    zIndex: 20,
+  },
+  pageRecallPosition: {
+    bottom: 150,
+  },
+  pickerRecallPosition: {
+    bottom: 12,
+  },
+  selectionRecall: {
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderColor: authPalette.border,
+    borderRadius: 16,
+    borderWidth: 1,
+    elevation: 5,
+    flexDirection: 'row',
+    gap: 8,
+    maxWidth: 250,
+    padding: 8,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.16,
+    shadowRadius: 6,
+  },
+  selectionRecallImages: {
+    flexDirection: 'row',
+    gap: 4,
+  },
+  selectionRecallScroll: {
+    flexGrow: 0,
+    width: 110,
+  },
+  selectionRecallThumb: {
+    height: 42,
+    position: 'relative',
+    width: 36,
+  },
+  selectionRecallImage: {
+    borderRadius: 6,
+    height: 42,
+    width: 36,
+  },
+  selectionRecallRemove: {
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderColor: authPalette.border,
+    borderRadius: 10,
+    borderWidth: 1,
+    elevation: 4,
+    height: 20,
+    justifyContent: 'center',
+    position: 'absolute',
+    right: 1,
+    top: 1,
+    width: 20,
+    zIndex: 4,
+  },
+  selectionRecallRemoveText: {
+    color: authPalette.rose,
+    fontSize: 15,
+    fontWeight: '700',
+    lineHeight: 17,
+  },
+  selectionRecallText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  selectionRecallCount: {
+    color: authPalette.charcoal,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  selectionRecallLabels: {
+    color: authPalette.muted,
+    fontSize: 9,
+    marginTop: 2,
+  },
   header: {
     alignItems: 'center',
     flexDirection: 'row',
@@ -1084,6 +1335,10 @@ const styles = StyleSheet.create({
   },
   selectedList: {
     gap: 8,
+    paddingRight: 22,
+  },
+  selectedListScroll: {
+    flexGrow: 0,
     marginTop: 10,
   },
   selectedItem: {
@@ -1095,10 +1350,37 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 10,
     padding: 8,
+    width: 290,
+  },
+  selectedImageFrame: {
+    height: 58,
+    position: 'relative',
+    width: 52,
   },
   selectedImage: {
-    height: 58,
-    width: 52,
+    height: '100%',
+    width: '100%',
+  },
+  selectedRemoveButton: {
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderColor: authPalette.border,
+    borderRadius: 11,
+    borderWidth: 1,
+    elevation: 4,
+    height: 22,
+    justifyContent: 'center',
+    position: 'absolute',
+    right: 2,
+    top: 2,
+    width: 22,
+    zIndex: 4,
+  },
+  selectedRemoveText: {
+    color: authPalette.rose,
+    fontSize: 16,
+    fontWeight: '700',
+    lineHeight: 18,
   },
   selectedDetails: {
     flex: 1,
@@ -1138,16 +1420,6 @@ const styles = StyleSheet.create({
     fontSize: 9,
     minWidth: 29,
     textAlign: 'center',
-  },
-  removeButton: {
-    alignItems: 'center',
-    height: 36,
-    justifyContent: 'center',
-    width: 36,
-  },
-  removeText: {
-    color: authPalette.rose,
-    fontSize: 25,
   },
   helperText: {
     color: authPalette.muted,
@@ -1572,14 +1844,28 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   pickerChips: {
+    alignItems: 'center',
     gap: 8,
     paddingHorizontal: 18,
-    paddingVertical: 12,
+    paddingVertical: 4,
+  },
+  pickerCategoryScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+    height: 48,
   },
   pickerList: {
     gap: 9,
     padding: 18,
     paddingBottom: 28,
+  },
+  pickerListContainer: {
+    flex: 1,
+    minHeight: 0,
+    position: 'relative',
+  },
+  pickerScroll: {
+    flex: 1,
   },
   pickerItem: {
     alignItems: 'center',

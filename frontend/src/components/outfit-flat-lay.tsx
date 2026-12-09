@@ -42,11 +42,13 @@ export function OutfitFlatLay({
   items,
   token,
   compact = false,
+  previewFrame = false,
   sizeAdjustments = {},
 }: {
   items: ClothingItem[];
   token: string;
   compact?: boolean;
+  previewFrame?: boolean;
   sizeAdjustments?: Record<number, number>;
 }) {
   const [boardUri, setBoardUri] = useState<string | null>(null);
@@ -81,7 +83,7 @@ export function OutfitFlatLay({
       .then(async (result) => {
         const uri = await downloadProtectedImage(
           result.image_url,
-          'styled-look',
+          `styled-look-${retryCount}`,
           `${itemsKey}.jpg`,
           token,
         );
@@ -103,49 +105,66 @@ export function OutfitFlatLay({
   const localLayout = layoutFlatLay(items);
 
   return (
-    <View style={[styles.canvas, compact && styles.canvasCompact]}>
-      <View style={styles.canvasHeader}>
-        <Text style={styles.heading}>Your Styled Look</Text>
-        <View style={styles.viewToggle}>
-          {(['board', 'mannequin'] as const).map((option) => (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ selected: view === option }}
-              key={option}
-              onPress={() => setView(option)}
-              style={[styles.viewChip, view === option && styles.viewChipActive]}
-            >
-              <Text style={[styles.viewChipText, view === option && styles.viewChipTextActive]}>
-                {option === 'board' ? 'Board' : 'Dress form'}
-              </Text>
-            </Pressable>
-          ))}
+    <View
+      style={[
+        styles.canvas,
+        previewFrame ? styles.canvasPreviewFrame : compact && styles.canvasCompact,
+      ]}
+    >
+      {!previewFrame ? (
+        <View style={styles.canvasHeader}>
+          <Text style={styles.heading}>Your Styled Look</Text>
+          <View style={styles.viewToggle}>
+            {(['board', 'mannequin'] as const).map((option) => (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: view === option }}
+                key={option}
+                onPress={() => setView(option)}
+                style={[styles.viewChip, view === option && styles.viewChipActive]}
+              >
+                <Text style={[styles.viewChipText, view === option && styles.viewChipTextActive]}>
+                  {option === 'board' ? 'Board' : 'Dress form'}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
         </View>
-      </View>
+      ) : null}
 
       {items.length === 0 ? (
         <Text style={styles.empty}>Your selected pieces will appear here.</Text>
       ) : view === 'board' ? (
-        <View style={styles.composition}>
-          <View style={styles.stage}>
+        <View style={[styles.composition, previewFrame && styles.compositionPreviewFrame]}>
+          <View style={[styles.stage, previewFrame && styles.stagePreviewFrame]}>
             {(boardReady || showPreviousBoard) && boardUri ? (
               <Image
                 accessibilityLabel="Your flat-lay outfit board"
+                onError={() => {
+                  setBoardUri((current) => current === boardUri ? null : current);
+                  if (boardKey === boardRequestKey) {
+                    setBoardKey('');
+                    setBoardFailedKey(boardRequestKey);
+                  } else {
+                    setBoardKey((current) => current === boardKey ? '' : current);
+                  }
+                }}
                 resizeMode="contain"
                 source={{ uri: boardUri }}
-                style={[
-                  styles.boardImage,
-                  { aspectRatio: boardAspectRatio },
-                  showPreviousBoard && styles.dimmed,
-                ]}
+                style={
+                  previewFrame
+                    ? [styles.boardImagePreviewFrame, showPreviousBoard && styles.dimmed]
+                    : [styles.boardImage, { aspectRatio: boardAspectRatio }, showPreviousBoard && styles.dimmed]
+                }
               />
             ) : null}
             {!boardReady && !showPreviousBoard ? (
               <View
                 accessibilityLabel="Local flat-lay outfit preview"
                 style={[
-                  styles.localBoard,
-                  { aspectRatio: boardAspectRatio },
+                  previewFrame
+                    ? styles.localBoardPreviewFrame
+                    : [styles.localBoard, { aspectRatio: boardAspectRatio }],
                   boardLoading && styles.dimmed,
                 ]}
               >
@@ -196,7 +215,7 @@ export function OutfitFlatLay({
               </View>
             ) : null}
           </View>
-          {!boardLoading && (boardFailed || !compact) ? (
+          {!previewFrame && !boardLoading && (boardFailed || !compact) ? (
             <View style={styles.captionContainer}>
               <Text style={[styles.caption, compact && styles.compactCaption]}>
                 {boardFailed
@@ -244,14 +263,29 @@ const styles = StyleSheet.create({
     minHeight: 165,
     padding: 10,
   },
+  canvasPreviewFrame: {
+    alignSelf: 'stretch',
+    backgroundColor: 'transparent',
+    borderRadius: 0,
+    flex: 1,
+    height: '100%',
+    minHeight: 0,
+    overflow: 'visible',
+    padding: 0,
+    width: '100%',
+  },
   canvasHeader: {
-    alignItems: 'baseline',
+    alignItems: 'center',
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
     justifyContent: 'space-between',
     marginBottom: 8,
+    width: '100%',
   },
   heading: {
     color: authPalette.charcoal,
+    flexShrink: 1,
     fontSize: 13,
     fontWeight: '600',
     letterSpacing: 0.3,
@@ -266,10 +300,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     width: '100%',
   },
+  compositionPreviewFrame: {
+    flex: 1,
+    height: '100%',
+  },
   stage: {
     alignItems: 'center',
     position: 'relative',
     width: '100%',
+  },
+  stagePreviewFrame: {
+    flex: 1,
+    height: '100%',
   },
   dimmed: {
     opacity: 0.35,
@@ -358,9 +400,24 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     width: '100%',
   },
+  boardImagePreviewFrame: {
+    backgroundColor: 'transparent',
+    borderRadius: 0,
+    height: '100%',
+    width: '100%',
+  },
   localBoard: {
     backgroundColor: '#F6F2EC',
     borderRadius: 18,
+    overflow: 'hidden',
+    position: 'relative',
+    width: '100%',
+  },
+  localBoardPreviewFrame: {
+    backgroundColor: 'transparent',
+    borderRadius: 0,
+    flex: 1,
+    height: '100%',
     overflow: 'hidden',
     position: 'relative',
     width: '100%',
@@ -379,6 +436,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.7)',
     borderRadius: 14,
     flexDirection: 'row',
+    flexShrink: 0,
     padding: 2,
   },
   viewChip: {

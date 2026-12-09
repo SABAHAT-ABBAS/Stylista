@@ -31,7 +31,7 @@ registerHooks({
   },
 });
 
-const { uniqueOutfitsByItems } = await import(
+const { removeItemIds, uniqueOutfitsByItems } = await import(
   pathToFileURL(path.resolve(frontendRoot, 'src/lib/recommendation-results.ts')).href
 );
 
@@ -50,4 +50,29 @@ test('preserves ranked distinct outfits that share a core garment', () => {
   ];
 
   assert.deepEqual(uniqueOutfitsByItems(outfits), outfits);
+});
+
+test('removing a selected wardrobe item preserves the remaining selection order', () => {
+  assert.deepEqual(removeItemIds([8, 3, 5], [3]), [8, 5]);
+  assert.deepEqual(removeItemIds([8, 5], [99]), [8, 5]);
+});
+
+test('selection recall preserves every selected item beyond the first three', () => {
+  const selectedIds = [8, 3, 5, 11, 12, 14];
+
+  assert.deepEqual(removeItemIds(selectedIds, []), selectedIds);
+  assert.deepEqual(removeItemIds(selectedIds, [5]), [8, 3, 11, 12, 14]);
+});
+
+test('removing a generated suggestion item hides it without changing other pieces', () => {
+  const generatedItemIds = [11, 12, 13];
+  const removedItemIds = [12];
+
+  assert.deepEqual(removeItemIds(generatedItemIds, removedItemIds), [11, 13]);
+});
+
+test('removing an inspiration item updates the active board selection', () => {
+  const activeInspirationIds = [21, 22, 23];
+
+  assert.deepEqual(removeItemIds(activeInspirationIds, [22]), [21, 23]);
 });

@@ -40,7 +40,11 @@ class InferencePipelineTests(unittest.TestCase):
     def test_category_mapping_is_explicit(self) -> None:
         approved = {
             "Tops": "tops",
+            "Shirt": "tops",
+            "T-shirts": "tops",
             "Bottoms": "bottoms",
+            "Jeans": "bottoms",
+            "Trousers": "bottoms",
             "Dresses": "all-body",
             "Outerwear": "outerwear",
             "Shoes": "shoes",
@@ -372,6 +376,12 @@ class InferencePipelineTests(unittest.TestCase):
             )
             self.assertEqual("foreground_mask", fg_records[0]["color_source"])
             self.assertIsNone(fg_records[0]["color_warning"])
+            self.assertEqual(5, len(fg_records[0]["color_palette_hexes"]))
+            self.assertEqual(5, len(fg_records[0]["color_palette_names"]))
+            self.assertEqual(5, len(fg_records[0]["color_palette_rgb"]))
+            self.assertAlmostEqual(
+                1.0, sum(fg_records[0]["color_palette_weights"]), places=5
+            )
             self.assertEqual("#B4821E", fg_records[0]["color_1_hex"])
 
             with patch(

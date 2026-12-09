@@ -2,6 +2,15 @@ export interface OutfitWithItemIds {
   item_ids: number[];
 }
 
+export function removeItemIds(
+  itemIds: readonly number[],
+  removedIds: readonly number[],
+): number[] {
+  if (removedIds.length === 0) return [...itemIds];
+  const removed = new Set(removedIds);
+  return itemIds.filter((itemId) => !removed.has(itemId));
+}
+
 export function uniqueOutfitsByItems<T extends OutfitWithItemIds>(
   outfits: readonly T[],
 ): T[] {

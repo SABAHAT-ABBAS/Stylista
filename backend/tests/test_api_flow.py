@@ -521,6 +521,98 @@ class ApiFlowTests(unittest.TestCase):
             <= {top_light, bottom_blue, top_red, bottom_green}
         )
 
+    def test_inspiration_api_keeps_exact_palette_match_beyond_first_three_tops(self):
+        headers = self._register(
+            "Inspiration Palette", "inspiration-palette@example.com"
+        )
+        top_ids = [
+            self._add(headers, "Tops", color, name)
+            for name, color in (
+                ("Red top", (200, 30, 40)),
+                ("Blue top", (34, 68, 136)),
+                ("Green top", (34, 136, 68)),
+                ("Black shirt", (17, 17, 17)),
+            )
+        ]
+        bottom_id = self._add(headers, "Bottoms", (25, 55, 150), "Blue jeans")
+
+        def vector(index):
+            output = np.zeros(512, dtype=np.float32)
+            output[index] = 1.0
+            return output
+
+        wardrobe = [
+            WardrobeItem(
+                item_id,
+                "Tops",
+                name,
+                vector(1 if index == 3 else index + 3),
+                color,
+                style_name="western",
+                color_palette_hexes=(color,),
+                color_palette_weights=(1.0,),
+            )
+            for index, (item_id, name, color) in enumerate(zip(
+                top_ids,
+                ("Red top", "Blue top", "Green top", "Black shirt"),
+                ("#C81E28", "#224488", "#228844", "#111111"),
+            ))
+        ]
+        wardrobe[-1] = WardrobeItem(
+            top_ids[-1],
+            "Shirt",
+            "Exact ivory shirt",
+            vector(1),
+            "#111111",
+            color_name="Black",
+            db_color="Ivory / black",
+            style_name="western",
+            color_palette_hexes=("#F5F5F0", "#111111"),
+            color_palette_names=("White", "Black"),
+            color_palette_rgb=((245, 245, 240), (17, 17, 17)),
+            color_palette_weights=(0.85, 0.15),
+        )
+        wardrobe.append(WardrobeItem(
+            bottom_id,
+            "Bottoms",
+            "Blue jeans",
+            vector(2),
+            "#193796",
+            style_name="western",
+            color_palette_hexes=("#193796",),
+            color_palette_weights=(1.0,),
+        ))
+        features = InspirationFeatures(
+            embeddings={"whole": vector(0), "upper": vector(1), "lower": vector(2)},
+            palettes={"whole": ("#F5F5F0", "#193796"),
+                      "upper": ("#F5F5F0",), "lower": ("#193796",)},
+            silhouette="separates",
+            palette_weights={"upper": (1.0,), "lower": (1.0,)},
+            palette_names={"upper": ("White",), "lower": ("Blue",)},
+        )
+        with (
+            patch("routers.recommendations._wardrobe_items", return_value=(wardrobe, [])),
+            patch(
+                "routers.recommendations._inspiration_wardrobe_embeddings",
+                side_effect=lambda rows, items: items,
+            ),
+            patch(
+                "inference.inspiration_features.extract_inspiration_features",
+                return_value=features,
+            ),
+        ):
+            response = self.client.post(
+                "/recommendations/inspiration",
+                headers=headers,
+                files={"image": ("palette.png", _png((30, 180, 40)), "image/png")},
+            )
+
+        self.assertEqual(200, response.status_code, response.text)
+        body = response.json()
+        tops = next(group for group in body["groups"] if group["category"] == "tops")
+        self.assertEqual(top_ids[-1], tops["matches"][0]["item_id"])
+        self.assertIn(top_ids[-1], body["suggested_outfit_item_ids"])
+
     def test_inspiration_api_includes_matching_full_body_finishing_piece(self):
         headers = self._register(
             "Inspiration Finishing", "inspiration-finishing@example.com"
@@ -1222,6 +1314,8 @@ class ApiFlowTests(unittest.TestCase):
         shoes = self._add(self.alice, "Shoes", (40, 150, 70))
         bag = self._add(self.alice, "Bags", (175, 115, 45))
         accessory = self._add(self.alice, "Accessories", (145, 55, 155))
+        coat = self._add(self.alice, "Outerwear", (205, 115, 35))
+        scarf = self._add(self.alice, "Dupatta", (130, 55, 155))
         with patch.object(looks, "UPLOAD_DIRECTORY", Path(self.tmp.name)), patch.object(
             looks, "CUTOUT_DIRECTORY", Path(self.tmp.name) / "cutouts"
         ), patch.object(looks, "LOOK_DIRECTORY", Path(self.tmp.name) / "looks"), patch(
@@ -1231,14 +1325,14 @@ class ApiFlowTests(unittest.TestCase):
             first = self.client.post(
                 "/outfits/styled-look",
                 headers=self.alice,
-                json={"item_ids": [top, jeans, shoes, bag, accessory]},
+                json={"item_ids": [top, jeans, coat, scarf, shoes, bag, accessory]},
             )
             self.assertEqual(200, first.status_code, first.text)
             self.assertFalse(first.json()["cached"])
             again = self.client.post(
                 "/outfits/styled-look",
                 headers=self.alice,
-                json={"item_ids": [accessory, bag, shoes, jeans, top]},
+                json={"item_ids": [accessory, bag, shoes, scarf, coat, jeans, top]},
             )
             self.assertTrue(again.json()["cached"])
             url = first.json()["image_url"]

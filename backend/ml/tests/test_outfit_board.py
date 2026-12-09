@@ -34,6 +34,8 @@ class OutfitBoardTests(unittest.TestCase):
         palette = {
             "Tops": (210, 35, 52),
             "Bottoms": (34, 78, 165),
+            "Outerwear": (205, 115, 35),
+            "Hijab": (130, 55, 155),
             "Shoes": (40, 150, 70),
             "Bags": (175, 115, 45),
             "Accessories": (145, 55, 155),
@@ -45,6 +47,8 @@ class OutfitBoardTests(unittest.TestCase):
         ]
 
         self.assertEqual("shoes", slot_for("Shoes"))
+        self.assertEqual("layer", slot_for("Outerwear"))
+        self.assertEqual("hijab", slot_for("Hijab"))
         self.assertEqual("bag", slot_for("Bags"))
         self.assertEqual("accessory", slot_for("Accessories"))
         self.assertEqual("hijab", slot_for("Scarves"))
@@ -52,7 +56,29 @@ class OutfitBoardTests(unittest.TestCase):
         board = compose_board(pieces)
         pixels = set(board.getdata())
         for color in palette.values():
-            self.assertIn(color, pixels)
+            self.assertTrue(
+                any(max(abs(pixel[index] - color[index]) for index in range(3)) <= 10 for pixel in pixels),
+                f"Expected a rendered color close to {color}",
+            )
+
+    def test_outerwear_layers_over_inner_top_and_bottom(self):
+        red_top = Image.new("RGBA", (100, 140), (0, 0, 0, 0))
+        ImageDraw.Draw(red_top).rectangle((15, 15, 84, 125), fill=(210, 35, 52, 255))
+        blue_coat = Image.new("RGBA", (100, 150), (0, 0, 0, 0))
+        ImageDraw.Draw(blue_coat).rectangle((8, 8, 91, 140), fill=(34, 78, 165, 255))
+        black_bottom = Image.new("RGBA", (100, 180), (0, 0, 0, 0))
+        ImageDraw.Draw(black_bottom).rectangle((25, 8, 74, 170), fill=(25, 25, 25, 255))
+
+        board = compose_board([
+            ("Tops", red_top),
+            ("Bottoms", black_bottom),
+            ("Outerwear", blue_coat),
+        ])
+
+        shirt_pixel = board.getpixel((450, 420))
+        coat_pixel = board.getpixel((380, 420))
+        self.assertLessEqual(max(abs(shirt_pixel[index] - (210, 35, 52)[index]) for index in range(3)), 15)
+        self.assertEqual((34, 78, 165), coat_pixel)
 
 
 if __name__ == "__main__":

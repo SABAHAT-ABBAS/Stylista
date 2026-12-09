@@ -139,9 +139,47 @@ def _wardrobe_items(rows: list[tuple[ClothingItem, str]]):
     FEATURE_CACHE_DIRECTORY.mkdir(parents=True, exist_ok=True)
     ready: list[WardrobeItem] = []
     pending: list[tuple[ClothingItem, str, Path, Path, Path | None]] = []
+    palette_pending: list[tuple[ClothingItem, Path, Path | None, Path]] = []
     skipped: list[int] = []
 
-    def _build(item, category_name, embedding, color_hex, color_name, busy, auto_formality):
+    def _palette_values(color_hex, color_name, color_record=None):
+        record = color_record or {}
+
+        def values(name):
+            value = record.get(name, ())
+            if isinstance(value, np.ndarray):
+                value = value.tolist()
+            return list(value) if isinstance(value, (list, tuple)) else [value]
+
+        hexes = tuple(
+            str(value) for value in values("color_palette_hexes") if value
+        ) or (str(color_hex),)
+        names = tuple(
+            str(value) for value in values("color_palette_names") if value
+        ) or ((str(color_name),) if color_name else ())
+        rgb_values = values("color_palette_rgb")
+        if len(rgb_values) != len(hexes):
+            rgb_values = []
+            for value in hexes:
+                try:
+                    rgb_values.append(tuple(
+                        int(value.lstrip("#")[index:index + 2], 16)
+                        for index in (0, 2, 4)
+                    ))
+                except ValueError:
+                    rgb_values.append((128, 128, 128))
+        rgb = tuple(tuple(int(channel) for channel in value) for value in rgb_values)
+        weights = np.asarray(values("color_palette_weights"), dtype=np.float64)
+        if weights.size != len(hexes) or float(weights.sum()) <= 0:
+            weights = np.full(len(hexes), 1.0 / len(hexes))
+        else:
+            weights /= weights.sum()
+        return hexes, names, rgb, tuple(float(value) for value in weights)
+
+    def _build(
+        item, category_name, embedding, color_hex, color_name, busy, auto_formality,
+        palette,
+    ):
         label = f"{item.ItemName} ({category_name})" if item.ItemName else category_name
         user_formality = _style_formality(item.Style)
         return WardrobeItem(
@@ -156,6 +194,10 @@ def _wardrobe_items(rows: list[tuple[ClothingItem, str]]):
             formality=user_formality if user_formality is not None else int(auto_formality),
             db_color=getattr(item, "Color", None),
             style_name=getattr(item, "Style", None),
+            color_palette_hexes=palette[0],
+            color_palette_names=palette[1],
+            color_palette_rgb=palette[2],
+            color_palette_weights=palette[3],
         )
 
     for item, category_name in rows:
@@ -173,10 +215,15 @@ def _wardrobe_items(rows: list[tuple[ClothingItem, str]]):
             version = int(data["formality_version"]) if "formality_version" in data else 0
             if version < FORMALITY_VERSION:
                 formality = _refresh_formality(item, cache, data)
+            palette = _palette_values(data["color_hex"], data["color_name"], data)
             ready.append(_build(
                 item, category_name, data["embedding"], data["color_hex"],
-                data["color_name"], data["busy"], formality,
+                data["color_name"], data["busy"], formality, palette,
             ))
+            if "color_palette_hexes" not in data:
+                palette_pending.append((
+                    item, image, cutout if cutout.is_file() else None, cache,
+                ))
         else:
             pending.append((item, category_name, image, cache, cutout if cutout.is_file() else None))
 
@@ -194,19 +241,62 @@ def _wardrobe_items(rows: list[tuple[ClothingItem, str]]):
                 auto_formality = formality_level(label, embedding, extract_text_embeddings)
             except Exception:  # text prompts are optional
                 auto_formality = formality_level(label, None)
+            palette = _palette_values(
+                color["color_1_hex"],
+                color.get("color_1_name") or "",
+                color,
+            )
             np.savez(
                 cache,
                 embedding=embedding,
                 color_hex=np.array(color["color_1_hex"]),
                 color_name=np.array(color.get("color_1_name") or ""),
+                color_palette_hexes=np.asarray(palette[0], dtype=str),
+                color_palette_names=np.asarray(palette[1], dtype=str),
+                color_palette_rgb=np.asarray(palette[2], dtype=np.int16),
+                color_palette_weights=np.asarray(palette[3], dtype=np.float32),
                 busy=np.array(busy),
                 formality=np.array(auto_formality),
                 formality_version=np.array(FORMALITY_VERSION),
             )
             ready.append(_build(
                 item, category_name, embedding, color["color_1_hex"],
-                color.get("color_1_name") or "", busy, auto_formality,
+                color.get("color_1_name") or "", busy, auto_formality, palette,
             ))
+    if palette_pending:
+        images = [image for _, image, _, _ in palette_pending]
+        cutouts = [cutout for _, _, cutout, _ in palette_pending]
+        colors = extract_dominant_color_records(images, cutout_paths=cutouts)
+        from dataclasses import replace
+
+        for (item, _, _, cache), color in zip(palette_pending, colors):
+            palette = _palette_values(
+                color["color_1_hex"],
+                color.get("color_1_name") or "",
+                color,
+            )
+            ready = [
+                replace(
+                    wardrobe_item,
+                    color_palette_hexes=palette[0],
+                    color_palette_names=palette[1],
+                    color_palette_rgb=palette[2],
+                    color_palette_weights=palette[3],
+                )
+                if wardrobe_item.item_id == item.ItemId else wardrobe_item
+                for wardrobe_item in ready
+            ]
+            with np.load(cache, allow_pickle=False) as npz:
+                data = {name: npz[name] for name in npz.files}
+            data.update({
+                "color_palette_hexes": np.asarray(palette[0], dtype=str),
+                "color_palette_names": np.asarray(palette[1], dtype=str),
+                "color_palette_rgb": np.asarray(palette[2], dtype=np.int16),
+                "color_palette_weights": np.asarray(palette[3], dtype=np.float32),
+            })
+            temporary = cache.with_suffix(".tmp.npz")
+            np.savez(temporary, **data)
+            temporary.replace(cache)
     ready.sort(key=lambda wardrobe_item: wardrobe_item.item_id)
     return ready, skipped
 
