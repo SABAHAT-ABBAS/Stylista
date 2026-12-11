@@ -27,21 +27,38 @@ SLOTS = {
     "bottoms": "bottom",
     "shalwar": "bottom", "palazzo": "bottom", "petticoat": "bottom", "lehenga": "bottom",
     "outerwear": "layer", "waistcoat": "layer", "shoes": "shoes", "khussa": "shoes",
-    "dupatta": "dupatta", "hijab": "hijab", "scarf": "hijab", "scarves": "hijab",
+    "dupatta": "dupatta", "hijab": "hijab", "scarf": "scarf", "scarves": "scarf",
     "bags": "bag", "bag": "bag", "accessories": "accessory", "accessory": "accessory",
 }
 
 
 def slot_for(category_name: str, item_name: str = "") -> str:
     key = " ".join(category_name.strip().lower().split())
+    name = " ".join(item_name.strip().lower().split())
+    text = f"{key} {name}"
+    if "hijab" in text or "headscarf" in text:
+        return "hijab"
+    if any(word in text for word in ("muffler", "scarf", "stole")):
+        return "scarf"
+    if key in ("tops", "top") and any(
+        word in name
+        for word in (
+            "sweater",
+            "cardigan",
+            "jacket",
+            "coat",
+            "blazer",
+            "overshirt",
+        )
+    ):
+        return "layer"
     if key in SLOTS:
         return SLOTS[key]
-    text = f"{key} {item_name}".lower()
     for words, slot in (
         (("shoe", "sneaker", "heel"), "shoes"), (("bag", "purse", "handbag", "clutch"), "bag"),
         (("accessor", "jewel", "watch"), "accessory"),
         (("jean", "trouser", "skirt"), "bottom"),
-        (("jacket", "coat", "cardigan"), "layer"), (("dress", "gown"), "body"),
+        (("jacket", "coat", "cardigan", "sweater", "blazer", "overshirt"), "layer"), (("dress", "gown"), "body"),
         (("hijab",), "hijab"), (("bag",), "bag"),
     ):
         if any(word in text for word in words):
@@ -202,7 +219,7 @@ class Placed:
 # measurement is fooled by sleeves or a narrow waistband.
 HEIGHT_RANGE = {
     "top": (340, 480), "longTop": (520, 780), "body": (430, 1200), "layer": (340, 600),
-    "bottom": (640, 730), "hijab": (260, 440), "shoes": (60, 160), "dupatta": (420, 700),
+    "bottom": (640, 730), "hijab": (260, 440), "scarf": (120, 280), "shoes": (60, 160), "dupatta": (420, 700),
     "bag": (120, 220), "accessory": (40, 120),
 }
 
@@ -228,12 +245,19 @@ def _shadow(image: Image.Image, offset=(0, 10), blur=18, opacity=0.28) -> Image.
     return layer.filter(ImageFilter.GaussianBlur(blur))
 
 
-def compose_outfit(pieces: list[tuple[str, Image.Image]]) -> Image.Image:
+def compose_outfit(
+    pieces: list[tuple[str, Image.Image] | tuple[str, str, Image.Image]],
+) -> Image.Image:
     """pieces: (category name, RGBA cut-out). Returns an RGB portrait image."""
     by_slot: dict[str, Image.Image] = {}
     extras: list[tuple[str, Image.Image]] = []
-    for category, image in pieces:
-        slot = slot_for(category)
+    for piece in pieces:
+        if len(piece) == 3:
+            category, item_name, image = piece
+        else:
+            category, image = piece
+            item_name = ""
+        slot = slot_for(category, item_name)
         if slot == "dupatta" and has_face_opening(image):
             slot = "hijab"  # saved as dupatta, but it is a hijab worn on a head
         if slot in by_slot:
@@ -252,6 +276,19 @@ def compose_outfit(pieces: list[tuple[str, Image.Image]]) -> Image.Image:
         shoulder_y = y + int(scaled.height * 0.55)
     else:
         shoulder_y = 120
+    if "scarf" in by_slot:
+        image = by_slot["scarf"]
+        m = measure_full(image)
+        scaled, _ = _scale(image, m, SHOULDER_WIDTH * 0.9, "scarf")
+        placed.append(
+            Placed(
+                "scarf",
+                scaled,
+                CENTER_X - scaled.width // 2,
+                shoulder_y + 25,
+                8,
+            )
+        )
 
     def place_torso(slot: str, z: int) -> tuple[int, int]:
         image = by_slot[slot]

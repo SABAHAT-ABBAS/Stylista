@@ -402,9 +402,35 @@ class InferencePipelineTests(unittest.TestCase):
             ["Tops", "Shalwar"],
             ["tops", "bottoms"],
             item_labels=["Office Shirt (Tops)", "White Shalwar (Shalwar)"],
+            item_styles=["Indo-Western Fusion", None],
         )
         self.assertTrue(valid_fusion["is_valid"])
         self.assertEqual([], valid_fusion["issues"])
+
+        invalid_default_pairing = validate_outfit_structure(
+            ["Tops", "Shalwar"],
+            ["tops", "bottoms"],
+            item_labels=["Office Shirt (Tops)", "White Shalwar (Shalwar)"],
+        )
+        self.assertFalse(invalid_default_pairing["is_valid"])
+        self.assertTrue(
+            any("not a suitable default match" in msg for msg in invalid_default_pairing["issues"])
+        )
+
+        layered_traditional_look = validate_outfit_structure(
+            ["Sherwani", "Outerwear"],
+            ["all-body", "outerwear"],
+            item_labels=["Wool Sherwani (Sherwani)", "Tailored Coat (Outerwear)"],
+            require_complete=True,
+        )
+        self.assertTrue(layered_traditional_look["is_valid"])
+        self.assertEqual([], layered_traditional_look["issues"])
+        self.assertTrue(
+            any(
+                "outer layer and main outfit" in warning
+                for warning in layered_traditional_look["warnings"]
+            )
+        )
 
         valid_kurti_jeans = validate_outfit_structure(
             ["Kurti", "Bottoms", "Dupatta"],
@@ -469,10 +495,10 @@ class InferencePipelineTests(unittest.TestCase):
 
             result = predict_uploaded_outfit(
                 [first, second],
-                ["Tops", "Shalwar"],
+                ["Tops", "Bottoms"],
                 cutout_paths=[first_cut, second_cut],
                 item_ids=[101, 102],
-                item_labels=["Office Shirt (Tops)", "Shalwar (Shalwar)"],
+                item_labels=["Office Shirt (Tops)", "Blue Jeans (Bottoms)"],
             )
 
         self.assertIn(result["compatibility_class"], (0, 1))
@@ -680,7 +706,7 @@ class InferencePipelineTests(unittest.TestCase):
         from inference.outfit_service import predict_uploaded_outfit
 
         valid_cases = [
-            (["Tops", "Shalwar"], ["Office Shirt (Tops)", "White Shalwar (Shalwar)"]),
+            (["Tops", "Bottoms"], ["Office Shirt (Tops)", "Blue Jeans (Bottoms)"]),
             (["Kurti", "Bottoms"], ["Blue Kurti (Kurti)", "Blue Jeans (Bottoms)"]),
             (["Kameez", "Shalwar", "Dupatta"], ["Kameez", "Shalwar", "Dupatta"]),
         ]

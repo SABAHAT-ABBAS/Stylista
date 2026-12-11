@@ -10,7 +10,10 @@ if str(ML_DIR) not in sys.path:
 
 from inference.category_inference import resolve_categories  # noqa: E402
 from inference.outfit_editor import edit_outfit_with_instruction, parse_edit_instruction  # noqa: E402
-from inference.outfit_generator import generate_outfits_from_selection  # noqa: E402
+from inference.outfit_generator import (  # noqa: E402
+    generate_outfits_from_selection,
+    score_combo_rules,
+)
 from inference.predictor import predict as real_lightgbm_predict  # noqa: E402
 from inference.recommendation import FeedbackProfile, WardrobeItem  # noqa: E402
 from inference.structural_validation import validate_outfit_structure  # noqa: E402
@@ -32,6 +35,7 @@ def _item(
     formality: int = 0,
     busy: float = 0.2,
     model_label: str | None = None,
+    style_name: str | None = None,
     seed: int | None = None,
 ) -> WardrobeItem:
     return WardrobeItem(
@@ -45,6 +49,7 @@ def _item(
         busy=busy,
         formality=formality,
         db_color=color_name,
+        style_name=style_name,
     )
 
 
@@ -149,6 +154,194 @@ class SelectionOutfitGeneratorTests(unittest.TestCase):
 
         # Visually different outfits using different bottoms
         self.assertGreaterEqual(len(bottoms_used), 3)
+
+    def test_generator_uses_garment_type_and_cultural_context(self):
+        examples = [
+            (
+                _item(21, "Tops", "Western button-down shirt", "#203050", "navy"),
+                _item(22, "Bottoms", "Blue jeans", "#203050", "navy"),
+            ),
+            (
+                _item(23, "Kurti", "Traditional cotton kurti", "#203050", "navy"),
+                _item(24, "Shalwar", "Matching shalwar", "#203050", "navy"),
+            ),
+            (
+                _item(25, "Tops", "Everyday T-shirt", "#203050", "navy"),
+                _item(26, "Bottoms", "Casual jeans", "#203050", "navy"),
+            ),
+            (
+                _item(
+                    27, "Tops", "Formal shirt", "#203050", "navy",
+                    formality=3, style_name="Formal",
+                ),
+                _item(
+                    28, "Bottoms", "Formal trousers", "#203050", "navy",
+                    formality=3, style_name="Formal",
+                ),
+            ),
+        ]
+
+        for top, bottom in examples:
+            with self.subTest(top=top.label, bottom=bottom.label):
+                result = generate_outfits_from_selection(
+                    [top.item_id], [top, bottom], _fake_predict, max_results=3
+                )
+                self.assertTrue(result["outfits"])
+                self.assertTrue(
+                    all(top.item_id in outfit["item_ids"] for outfit in result["outfits"])
+                )
+                self.assertTrue(
+                    all(
+                        top.item_id in outfit["selected_item_ids"]
+                        and bottom.item_id in outfit["item_ids"]
+                        for outfit in result["outfits"]
+                    )
+                )
+
+    def test_numeric_formality_softly_ranks_outfits_without_overriding_type_rules(self):
+        casual_top = _item(
+            61, "Tops", "Everyday T-shirt", "#203050", "navy", formality=0
+        )
+        casual_bottom = _item(
+            62, "Bottoms", "Casual jeans", "#181818", "black", formality=0
+        )
+        bridal_top = _item(
+            63, "Tops", "Everyday T-shirt", "#203050", "navy", formality=3,
+            seed=casual_top.item_id + 10,
+        )
+
+        matched_score, _, _ = score_combo_rules([casual_top, casual_bottom])
+        mismatched_score, _, _ = score_combo_rules([bridal_top, casual_bottom])
+        self.assertGreater(matched_score, mismatched_score)
+
+        compatible_pairing = validate_outfit_structure(
+            ["Tops", "Bottoms"],
+            ["tops", "bottoms"],
+            item_labels=["Western button-down shirt", "Blue jeans"],
+            item_formality=[0, 3],
+        )
+        self.assertTrue(compatible_pairing["is_valid"])
+
+    def test_western_button_down_rejects_traditional_bottom_but_uses_jeans(self):
+        shirt = _item(31, "Tops", "Western button-down shirt", "#181818", "black")
+        shalwar = _item(32, "Shalwar", "Black shalwar", "#181818", "black")
+        jeans = _item(33, "Bottoms", "Black jeans", "#181818", "black")
+
+        unsuitable = generate_outfits_from_selection(
+            [shirt.item_id, shalwar.item_id],
+            [shirt, shalwar],
+            _fake_predict,
+        )
+        self.assertEqual([], unsuitable["outfits"])
+        self.assertIn("not a suitable default match", unsuitable["message"])
+
+        generated = generate_outfits_from_selection(
+            [shirt.item_id],
+            [shirt, shalwar, jeans],
+            _fake_predict,
+            max_results=4,
+        )
+        self.assertTrue(generated["outfits"])
+        self.assertTrue(
+            all(
+                shirt.item_id in outfit["item_ids"]
+                and jeans.item_id in outfit["item_ids"]
+                and shalwar.item_id not in outfit["item_ids"]
+                for outfit in generated["outfits"]
+            )
+        )
+
+    def test_classifier_labels_drive_real_recommendations_across_garment_types(self):
+        shirt = _item(
+            51, "Tops", "Plain top", "#181818", "black",
+            model_label="MEN-Shirts_Polos",
+        )
+        shalwar = _item(
+            52, "Bottoms", "Plain bottom", "#181818", "black",
+            model_label="leggings_and_salwars",
+        )
+        jeans = _item(
+            53, "Bottoms", "Casual bottom", "#181818", "black",
+            model_label="WOMEN-Denim",
+        )
+        western_result = generate_outfits_from_selection(
+            [shirt.item_id],
+            [shirt, shalwar, jeans],
+            real_lightgbm_predict,
+            max_results=4,
+        )
+        self.assertTrue(western_result["outfits"])
+        self.assertTrue(all(
+            shirt.item_id in outfit["item_ids"]
+            and shirt.item_id in outfit["selected_item_ids"]
+            and jeans.item_id in outfit["item_ids"]
+            and shalwar.item_id not in outfit["item_ids"]
+            for outfit in western_result["outfits"]
+        ))
+
+        model_driven_pairs = [
+            (
+                _item(
+                    54, "Tops", "Embellished tunic", "#284B8C", "blue",
+                    formality=3, model_label="women_kurta",
+                ),
+                _item(
+                    55, "Bottoms", "Traditional bottom", "#284B8C", "blue",
+                    model_label="leggings_and_salwars",
+                ),
+            ),
+            (
+                _item(
+                    56, "Tops", "Printed top", "#284B8C", "blue",
+                    model_label="WOMEN-Tees_Tanks",
+                ),
+                _item(
+                    57, "Bottoms", "Casual bottom", "#284B8C", "blue",
+                    model_label="WOMEN-Shorts",
+                ),
+            ),
+            (
+                _item(
+                    58, "Tops", "Office shirt", "#284B8C", "blue",
+                    formality=3, model_label="MEN-Shirts_Polos",
+                    style_name="Formal",
+                ),
+                _item(
+                    59, "Bottoms", "Tailored trousers", "#284B8C", "blue",
+                    formality=2, model_label="MEN-Pants",
+                    style_name="Formal",
+                ),
+            ),
+        ]
+        for top, bottom in model_driven_pairs:
+            with self.subTest(top=top.label, bottom=bottom.label):
+                result = generate_outfits_from_selection(
+                    [top.item_id], [top, bottom], _fake_predict, max_results=3
+                )
+                self.assertTrue(result["outfits"])
+                self.assertTrue(all(
+                    top.item_id in outfit["item_ids"]
+                    and top.item_id in outfit["selected_item_ids"]
+                    and bottom.item_id in outfit["item_ids"]
+                    for outfit in result["outfits"]
+                ))
+
+    def test_explicit_fusion_context_softens_western_shirt_and_shalwar_rule(self):
+        shirt = _item(
+            41, "Tops", "Western button-down shirt", "#181818", "black",
+            style_name="Indo-Western Fusion",
+        )
+        shalwar = _item(42, "Shalwar", "Black shalwar", "#181818", "black")
+
+        result = generate_outfits_from_selection(
+            [shirt.item_id],
+            [shirt, shalwar],
+            _fake_predict,
+        )
+
+        self.assertTrue(result["outfits"])
+        self.assertIn(shalwar.item_id, result["outfits"][0]["item_ids"])
+        self.assertIn(shirt.item_id, result["outfits"][0]["selected_item_ids"])
 
     def test_single_layer_selection_explores_five_tops_and_four_bottoms(self):
         tops = [

@@ -10,6 +10,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -50,6 +51,10 @@ const QUICK_EDIT_PROMPTS = [
   'Make this outfit more formal',
 ];
 
+const OUTFIT_CAROUSEL_GAP = 14;
+const OUTFIT_CAROUSEL_PEEK = 20;
+const OUTFIT_CAROUSEL_MAX_CARD_WIDTH = 620;
+
 type VoteState = 'like' | 'dislike' | null;
 
 type EditFeedbackState = {
@@ -80,10 +85,20 @@ function parseItemIds(raw: string | string[] | undefined): number[] {
 }
 
 export default function GeneratedOutfitsScreen() {
+  const { width: screenWidth } = useWindowDimensions();
   const params = useLocalSearchParams<{
     itemIds?: string | string[];
     occasion?: string;
   }>();
+  const carouselAvailableWidth = Math.max(0, screenWidth - 40);
+  const carouselCardWidth = Math.min(
+    OUTFIT_CAROUSEL_MAX_CARD_WIDTH,
+    Math.max(0, carouselAvailableWidth - OUTFIT_CAROUSEL_PEEK * 2),
+  );
+  const carouselViewportWidth = Math.min(
+    carouselAvailableWidth,
+    carouselCardWidth + OUTFIT_CAROUSEL_PEEK * 2,
+  );
   const requestedIds = useMemo(() => parseItemIds(params.itemIds), [params.itemIds]);
 
   const [token, setToken] = useState<string | null>(null);
@@ -505,6 +520,7 @@ export default function GeneratedOutfitsScreen() {
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
+                  accessibilityLabel="Adjust selected wardrobe items"
                   onPress={() =>
                     router.push({
                       pathname: '/outfit-builder',
@@ -513,7 +529,7 @@ export default function GeneratedOutfitsScreen() {
                   }
                   style={styles.secondaryButton}
                 >
-                  <Text style={styles.secondaryButtonText}>OPEN STYLING STUDIO</Text>
+                  <Text style={styles.secondaryButtonText}>ADJUST SELECTION</Text>
                 </Pressable>
               </View>
             </View>
@@ -525,304 +541,329 @@ export default function GeneratedOutfitsScreen() {
                 </View>
               ) : null}
 
-              {cards.map((card, index) => {
-                const { outfit } = card;
-                const visibleItemIds = getVisibleItemIds(card);
-                const visibleItemSet = new Set(visibleItemIds);
-                const outfitItems = resolveOutfitItems(outfit).filter((item) =>
-                  visibleItemSet.has(item.ItemId),
-                );
-                const selectedSet = new Set(outfit.selected_item_ids);
-                const compatPercent = Math.round(outfit.compatibility_score * 100);
-                const matchIsCurrent = visibleItemIds.length === outfit.item_ids.length;
-                const modelScoreText =
-                  outfitItems.length >= 2 && matchIsCurrent
-                    ? outfit.model_probability.toFixed(2)
-                    : '—';
+              <ScrollView
+                accessibilityLabel="Generated outfit alternatives"
+                contentContainerStyle={styles.outfitCarouselContent}
+                decelerationRate="fast"
+                horizontal
+                nestedScrollEnabled
+                scrollEnabled={cards.length > 1}
+                showsHorizontalScrollIndicator={false}
+                snapToAlignment="start"
+                snapToInterval={carouselCardWidth + OUTFIT_CAROUSEL_GAP}
+                style={[
+                  styles.outfitCarousel,
+                  { width: carouselViewportWidth },
+                ]}
+              >
+                {cards.map((card, index) => {
+                  const { outfit } = card;
+                  const visibleItemIds = getVisibleItemIds(card);
+                  const visibleItemSet = new Set(visibleItemIds);
+                  const outfitItems = resolveOutfitItems(outfit).filter((item) =>
+                    visibleItemSet.has(item.ItemId),
+                  );
+                  const selectedSet = new Set(outfit.selected_item_ids);
+                  const compatPercent = Math.round(outfit.compatibility_score * 100);
+                  const matchIsCurrent = visibleItemIds.length === outfit.item_ids.length;
+                  const modelScoreText =
+                    outfitItems.length >= 2 && matchIsCurrent
+                      ? outfit.model_probability.toFixed(2)
+                      : '—';
 
-                return (
-                  <View
-                    key={`${outfit.outfit_number}-${outfit.item_ids.join('-')}`}
-                    style={styles.outfitCard}
-                  >
-                    <View style={styles.cardHeader}>
-                      <View style={styles.cardHeaderLeft}>
-                        <Text style={styles.outfitNumber}>
-                          Outfit {outfit.outfit_number}
-                        </Text>
-                        <Text style={styles.outfitMeta}>
-                          {outfitItems.length}{' '}
-                          {outfitItems.length === 1 ? 'piece' : 'pieces'}
-                          {outfit.style ? ` · ${outfit.style}` : ''}
-                        </Text>
-                      </View>
-                      {outfit.piece_count >= 2 && matchIsCurrent ? (
-                        <View style={styles.scoreBadge}>
-                          <Text style={styles.scorePercent}>{compatPercent}%</Text>
-                          <Text style={styles.scoreLabel}>MATCH</Text>
+                  return (
+                    <View
+                      key={`${outfit.outfit_number}-${outfit.item_ids.join('-')}`}
+                      style={[
+                        styles.outfitCard,
+                        {
+                          width:
+                            cards.length === 1
+                              ? carouselViewportWidth
+                              : carouselCardWidth,
+                        },
+                      ]}
+                    >
+                      <View style={styles.cardHeader}>
+                        <View style={styles.cardHeaderLeft}>
+                          <Text style={styles.outfitNumber}>
+                            Outfit {outfit.outfit_number}
+                          </Text>
+                          <Text style={styles.outfitMeta}>
+                            {outfitItems.length}{' '}
+                            {outfitItems.length === 1 ? 'piece' : 'pieces'}
+                            {outfit.style ? ` · ${outfit.style}` : ''}
+                          </Text>
                         </View>
+                        {outfit.piece_count >= 2 && matchIsCurrent ? (
+                          <View style={styles.scoreBadge}>
+                            <Text style={styles.scorePercent}>{compatPercent}%</Text>
+                            <Text style={styles.scoreLabel}>MATCH</Text>
+                          </View>
+                        ) : null}
+                      </View>
+
+                      {token && outfitItems.length > 0 ? (
+                        <OutfitFlatLay compact items={outfitItems} token={token} />
                       ) : null}
-                    </View>
+                      {outfitItems.length === 0 ? (
+                        <Text style={styles.emptyPiecesText}>
+                          All pieces were removed from this suggestion.
+                        </Text>
+                      ) : null}
 
-                    {token && outfitItems.length > 0 ? (
-                      <OutfitFlatLay compact items={outfitItems} token={token} />
-                    ) : null}
-                    {outfitItems.length === 0 ? (
-                      <Text style={styles.emptyPiecesText}>
-                        All pieces were removed from this suggestion.
-                      </Text>
-                    ) : null}
-
-                    <View style={styles.piecesGrid}>
-                      {outfitItems.map((item) => {
-                        const isSelected = selectedSet.has(item.ItemId);
-                        return (
-                          <View key={item.ItemId} style={styles.pieceTile}>
-                            <View style={styles.pieceImageWrap}>
-                              {token ? (
-                                <AuthenticatedClothingImage
-                                  item={item}
-                                  preferCutout
-                                  style={styles.pieceImage}
-                                  token={token}
-                                />
-                              ) : null}
-                              <View
-                                style={[
-                                  styles.sourceBadge,
-                                  isSelected
-                                    ? styles.sourceBadgeSelected
-                                    : styles.sourceBadgeAdded,
-                                ]}
-                              >
-                                <Text
+                      <View style={styles.piecesGrid}>
+                        {outfitItems.map((item) => {
+                          const isSelected = selectedSet.has(item.ItemId);
+                          return (
+                            <View key={item.ItemId} style={styles.pieceTile}>
+                              <View style={styles.pieceImageWrap}>
+                                {token ? (
+                                  <AuthenticatedClothingImage
+                                    item={item}
+                                    preferCutout
+                                    style={styles.pieceImage}
+                                    token={token}
+                                  />
+                                ) : null}
+                                <View
                                   style={[
-                                    styles.sourceBadgeText,
-                                    isSelected && styles.sourceBadgeTextSelected,
+                                    styles.sourceBadge,
+                                    isSelected
+                                      ? styles.sourceBadgeSelected
+                                      : styles.sourceBadgeAdded,
                                   ]}
                                 >
-                                  {isSelected ? 'Selected' : 'Added'}
-                                </Text>
+                                  <Text
+                                    style={[
+                                      styles.sourceBadgeText,
+                                      isSelected && styles.sourceBadgeTextSelected,
+                                    ]}
+                                  >
+                                    {isSelected ? 'Selected' : 'Added'}
+                                  </Text>
+                                </View>
+                                <Pressable
+                                  accessibilityLabel={`Remove ${item.ItemName || item.CategoryName} from Outfit ${outfit.outfit_number}`}
+                                  accessibilityRole="button"
+                                  disabled={card.editing || card.saving}
+                                  hitSlop={8}
+                                  onPress={() => removeGeneratedItem(index, item.ItemId)}
+                                  style={styles.removePieceButton}
+                                >
+                                  <Text style={styles.removePieceText}>×</Text>
+                                </Pressable>
                               </View>
-                              <Pressable
-                                accessibilityLabel={`Remove ${item.ItemName || item.CategoryName} from Outfit ${outfit.outfit_number}`}
-                                accessibilityRole="button"
-                                disabled={card.editing || card.saving}
-                                hitSlop={8}
-                                onPress={() => removeGeneratedItem(index, item.ItemId)}
-                                style={styles.removePieceButton}
-                              >
-                                <Text style={styles.removePieceText}>×</Text>
-                              </Pressable>
+                              <Text numberOfLines={2} style={styles.pieceName}>
+                                {item.ItemName || item.CategoryName}
+                              </Text>
+                              <Text numberOfLines={1} style={styles.pieceSub}>
+                                {item.CategoryName}
+                                {item.Color ? ` · ${item.Color}` : ''}
+                              </Text>
                             </View>
-                            <Text numberOfLines={2} style={styles.pieceName}>
-                              {item.ItemName || item.CategoryName}
+                          );
+                        })}
+                      </View>
+
+                      {outfit.reasons.length > 0 ? (
+                        <View style={styles.reasonsBox}>
+                          {outfit.reasons.map((reason, rIndex) => (
+                            <Text key={`${rIndex}-${reason}`} style={styles.reasonText}>
+                              • {reason}
                             </Text>
-                            <Text numberOfLines={1} style={styles.pieceSub}>
-                              {item.CategoryName}
-                              {item.Color ? ` · ${item.Color}` : ''}
+                          ))}
+                          {outfit.piece_count >= 2 && matchIsCurrent ? (
+                            <Text style={styles.modelNote}>
+                              Compatibility model estimate: {modelScoreText}
                             </Text>
-                          </View>
-                        );
-                      })}
-                    </View>
-
-                    {outfit.reasons.length > 0 ? (
-                      <View style={styles.reasonsBox}>
-                        {outfit.reasons.map((reason, rIndex) => (
-                          <Text key={`${rIndex}-${reason}`} style={styles.reasonText}>
-                            • {reason}
-                          </Text>
-                        ))}
-                        {outfit.piece_count >= 2 && matchIsCurrent ? (
-                          <Text style={styles.modelNote}>
-                            Compatibility model estimate: {modelScoreText}
-                          </Text>
-                        ) : null}
-                      </View>
-                    ) : null}
-
-                    <View style={styles.actionsRow}>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: card.vote === 'like' }}
-                        disabled={visibleItemIds.length < 2}
-                        onPress={() => void handleVote(index, 'like')}
-                        style={[
-                          styles.actionChip,
-                          card.vote === 'like' && styles.actionChipActive,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.actionChipText,
-                            card.vote === 'like' && styles.actionChipTextActive,
-                          ]}
-                        >
-                          {card.vote === 'like' ? '♥ Liked' : '♡ Like'}
-                        </Text>
-                      </Pressable>
-
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: card.vote === 'dislike' }}
-                        disabled={visibleItemIds.length < 2}
-                        onPress={() => void handleVote(index, 'dislike')}
-                        style={[
-                          styles.actionChip,
-                          card.vote === 'dislike' && styles.actionChipActive,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.actionChipText,
-                            card.vote === 'dislike' && styles.actionChipTextActive,
-                          ]}
-                        >
-                          {card.vote === 'dislike' ? '✕ Disliked' : 'Dislike'}
-                        </Text>
-                      </Pressable>
-
-                      <Pressable
-                        accessibilityRole="button"
-                        disabled={
-                          visibleItemIds.length === 0
-                          || card.saving
-                          || card.savedOutfitId !== null
-                        }
-                        onPress={() => void handleSaveOutfit(index)}
-                        style={[
-                          styles.saveChip,
-                          card.savedOutfitId !== null && styles.saveChipDone,
-                        ]}
-                      >
-                        {card.saving ? (
-                          <ActivityIndicator color="#FFFFFF" size="small" />
-                        ) : (
-                          <Text style={styles.saveChipText}>
-                            {card.savedOutfitId !== null ? 'SAVED ✓' : 'SAVE OUTFIT'}
-                          </Text>
-                        )}
-                      </Pressable>
-
-                      <Pressable
-                        accessibilityRole="button"
-                        disabled={visibleItemIds.length === 0}
-                        onPress={() =>
-                          router.push({
-                            pathname: '/outfit-builder',
-                            params: { itemIds: visibleItemIds.join(',') },
-                          })
-                        }
-                        style={styles.actionChip}
-                      >
-                        <Text style={styles.actionChipText}>Studio</Text>
-                      </Pressable>
-                    </View>
-
-                    {/* Natural-Language AI Outfit Editing Area */}
-                    <View style={styles.editorBox}>
-                      <View style={styles.editorHeader}>
-                        <Text style={styles.editorTitle}>Edit this outfit with Stylista</Text>
-                        {card.previousOutfit ? (
-                          <Pressable
-                            accessibilityRole="button"
-                            onPress={() => handleUndoEdit(index)}
-                            style={styles.undoButton}
-                          >
-                            <Text style={styles.undoText}>UNDO</Text>
-                          </Pressable>
-                        ) : null}
-                      </View>
-
-                      <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        contentContainerStyle={styles.quickPrompts}
-                      >
-                        {QUICK_EDIT_PROMPTS.map((prompt) => (
-                          <Pressable
-                            accessibilityRole="button"
-                            disabled={card.editing}
-                            key={prompt}
-                            onPress={() => void handleAIEdit(index, prompt)}
-                            style={styles.quickPromptChip}
-                          >
-                            <Text style={styles.quickPromptText}>{prompt}</Text>
-                          </Pressable>
-                        ))}
-                      </ScrollView>
-
-                      <View style={styles.editorInputRow}>
-                        <TextInput
-                          accessibilityLabel={`Edit Outfit ${outfit.outfit_number} with Stylista`}
-                          editable={!card.editing}
-                          maxLength={500}
-                          onChangeText={(value) =>
-                            updateCard(index, (current) => ({
-                              ...current,
-                              instruction: value,
-                            }))
-                          }
-                          onSubmitEditing={() => void handleAIEdit(index)}
-                          placeholder="Tell Stylista how you'd like to change this outfit..."
-                          placeholderTextColor={palette.muted}
-                          returnKeyType="send"
-                          style={styles.editorInput}
-                          value={card.instruction}
-                        />
-                        <Pressable
-                          accessibilityLabel="Send outfit edit instruction"
-                          accessibilityRole="button"
-                          disabled={card.editing || card.instruction.trim().length < 2}
-                          onPress={() => void handleAIEdit(index)}
-                          style={[
-                            styles.sendButton,
-                            (card.editing || card.instruction.trim().length < 2) &&
-                              styles.disabledButton,
-                          ]}
-                        >
-                          {card.editing ? (
-                            <ActivityIndicator color="#FFFFFF" size="small" />
-                          ) : (
-                            <Text style={styles.sendButtonText}>SEND</Text>
-                          )}
-                        </Pressable>
-                      </View>
-
-                      {card.editing ? (
-                        <View style={styles.editingStatusRow}>
-                          <ActivityIndicator color={palette.rose} size="small" />
-                          <Text style={styles.editingStatusText}>
-                            Stylista is updating Outfit {outfit.outfit_number}…
-                          </Text>
+                          ) : null}
                         </View>
                       ) : null}
 
-                      {card.editFeedback ? (
-                        <View
-                          accessibilityLiveRegion="polite"
+                      <View style={styles.actionsRow}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: card.vote === 'like' }}
+                          disabled={visibleItemIds.length < 2}
+                          onPress={() => void handleVote(index, 'like')}
                           style={[
-                            styles.editFeedbackBox,
-                            card.editFeedback.type === 'success' && styles.editFeedbackSuccess,
-                            card.editFeedback.type === 'error' && styles.editFeedbackError,
-                            card.editFeedback.type === 'info' && styles.editFeedbackInfo,
+                            styles.actionChip,
+                            card.vote === 'like' && styles.actionChipActive,
                           ]}
                         >
                           <Text
                             style={[
-                              styles.editFeedbackText,
-                              card.editFeedback.type === 'error' && styles.editFeedbackErrorText,
+                              styles.actionChipText,
+                              card.vote === 'like' && styles.actionChipTextActive,
                             ]}
                           >
-                            {card.editFeedback.message}
+                            {card.vote === 'like' ? '♥ Liked' : '♡ Like'}
                           </Text>
+                        </Pressable>
+
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: card.vote === 'dislike' }}
+                          disabled={visibleItemIds.length < 2}
+                          onPress={() => void handleVote(index, 'dislike')}
+                          style={[
+                            styles.actionChip,
+                            card.vote === 'dislike' && styles.actionChipActive,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.actionChipText,
+                              card.vote === 'dislike' && styles.actionChipTextActive,
+                            ]}
+                          >
+                            {card.vote === 'dislike' ? '✕ Disliked' : 'Dislike'}
+                          </Text>
+                        </Pressable>
+
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={
+                            visibleItemIds.length === 0
+                            || card.saving
+                            || card.savedOutfitId !== null
+                          }
+                          onPress={() => void handleSaveOutfit(index)}
+                          style={[
+                            styles.saveChip,
+                            card.savedOutfitId !== null && styles.saveChipDone,
+                          ]}
+                        >
+                          {card.saving ? (
+                            <ActivityIndicator color="#FFFFFF" size="small" />
+                          ) : (
+                            <Text style={styles.saveChipText}>
+                              {card.savedOutfitId !== null ? 'SAVED ✓' : 'SAVE OUTFIT'}
+                            </Text>
+                          )}
+                        </Pressable>
+
+                        <Pressable
+                          accessibilityLabel="Edit these pieces in the outfit builder"
+                          accessibilityRole="button"
+                          disabled={visibleItemIds.length === 0}
+                          onPress={() =>
+                            router.push({
+                              pathname: '/outfit-builder',
+                              params: { itemIds: visibleItemIds.join(',') },
+                            })
+                          }
+                          style={styles.actionChip}
+                        >
+                          <Text style={styles.actionChipText}>Edit pieces</Text>
+                        </Pressable>
+                      </View>
+
+                      {/* Natural-Language AI Outfit Editing Area */}
+                      <View style={styles.editorBox}>
+                        <View style={styles.editorHeader}>
+                          <Text style={styles.editorTitle}>Edit this outfit with Stylista</Text>
+                          {card.previousOutfit ? (
+                            <Pressable
+                              accessibilityRole="button"
+                              onPress={() => handleUndoEdit(index)}
+                              style={styles.undoButton}
+                            >
+                              <Text style={styles.undoText}>UNDO</Text>
+                            </Pressable>
+                          ) : null}
                         </View>
-                      ) : null}
+
+                        <ScrollView
+                          horizontal
+                          showsHorizontalScrollIndicator={false}
+                          contentContainerStyle={styles.quickPrompts}
+                        >
+                          {QUICK_EDIT_PROMPTS.map((prompt) => (
+                            <Pressable
+                              accessibilityRole="button"
+                              disabled={card.editing}
+                              key={prompt}
+                              onPress={() => void handleAIEdit(index, prompt)}
+                              style={styles.quickPromptChip}
+                            >
+                              <Text style={styles.quickPromptText}>{prompt}</Text>
+                            </Pressable>
+                          ))}
+                        </ScrollView>
+
+                        <View style={styles.editorInputRow}>
+                          <TextInput
+                            accessibilityLabel={`Edit Outfit ${outfit.outfit_number} with Stylista`}
+                            editable={!card.editing}
+                            maxLength={500}
+                            onChangeText={(value) =>
+                              updateCard(index, (current) => ({
+                                ...current,
+                                instruction: value,
+                              }))
+                            }
+                            onSubmitEditing={() => void handleAIEdit(index)}
+                            placeholder="Tell Stylista how you'd like to change this outfit..."
+                            placeholderTextColor={palette.muted}
+                            returnKeyType="send"
+                            style={styles.editorInput}
+                            value={card.instruction}
+                          />
+                          <Pressable
+                            accessibilityLabel="Send outfit edit instruction"
+                            accessibilityRole="button"
+                            disabled={card.editing || card.instruction.trim().length < 2}
+                            onPress={() => void handleAIEdit(index)}
+                            style={[
+                              styles.sendButton,
+                              (card.editing || card.instruction.trim().length < 2) &&
+                                styles.disabledButton,
+                            ]}
+                          >
+                            {card.editing ? (
+                              <ActivityIndicator color="#FFFFFF" size="small" />
+                            ) : (
+                              <Text style={styles.sendButtonText}>SEND</Text>
+                            )}
+                          </Pressable>
+                        </View>
+
+                        {card.editing ? (
+                          <View style={styles.editingStatusRow}>
+                            <ActivityIndicator color={palette.rose} size="small" />
+                            <Text style={styles.editingStatusText}>
+                              Stylista is updating Outfit {outfit.outfit_number}…
+                            </Text>
+                          </View>
+                        ) : null}
+
+                        {card.editFeedback ? (
+                          <View
+                            accessibilityLiveRegion="polite"
+                            style={[
+                              styles.editFeedbackBox,
+                              card.editFeedback.type === 'success' && styles.editFeedbackSuccess,
+                              card.editFeedback.type === 'error' && styles.editFeedbackError,
+                              card.editFeedback.type === 'info' && styles.editFeedbackInfo,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.editFeedbackText,
+                                card.editFeedback.type === 'error' && styles.editFeedbackErrorText,
+                              ]}
+                            >
+                              {card.editFeedback.message}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
                     </View>
-                  </View>
-                );
-              })}
+                  );
+                })}
+              </ScrollView>
             </>
           )}
         </ScrollView>
@@ -1027,6 +1068,14 @@ const styles = StyleSheet.create({
     color: palette.charcoal,
     fontSize: 13,
     lineHeight: 18,
+  },
+  outfitCarousel: {
+    alignSelf: 'center',
+    flexGrow: 0,
+  },
+  outfitCarouselContent: {
+    gap: OUTFIT_CAROUSEL_GAP,
+    paddingRight: OUTFIT_CAROUSEL_PEEK * 2,
   },
   outfitCard: {
     backgroundColor: '#FFFFFF',

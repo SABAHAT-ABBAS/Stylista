@@ -1335,6 +1335,17 @@ class ApiFlowTests(unittest.TestCase):
                 json={"item_ids": [accessory, bag, shoes, scarf, coat, jeans, top]},
             )
             self.assertTrue(again.json()["cached"])
+            open_look = self.client.post(
+                "/outfits/styled-look",
+                headers=self.alice,
+                json={
+                    "item_ids": [top, jeans, coat, scarf, shoes, bag, accessory],
+                    "variation": "open",
+                },
+            )
+            self.assertEqual(200, open_look.status_code, open_look.text)
+            self.assertFalse(open_look.json()["cached"])
+            self.assertNotEqual(first.json()["image_url"], open_look.json()["image_url"])
             url = first.json()["image_url"]
             path = url[url.index("/outfits/"):]
             image = self.client.get(path, headers=self.alice)
@@ -1422,15 +1433,33 @@ class ApiFlowTests(unittest.TestCase):
         self.assertIn("cut-out is unavailable", response.json()["detail"])
 
     def test_detect_endpoint_suggests_category(self):
-        response = self.client.post(
-            "/clothing/detect", headers=self.alice,
-            files={"image": ("x.png", _png((255, 0, 0)), "image/png")},
-        )
+        before_ids = {
+            item["ItemId"]
+            for item in self.client.get("/clothing", headers=self.alice).json()
+        }
+        analysis = {
+            "alternatives": [("Tops", 0.9)],
+            "color_hex": "#FF0000",
+            "color_name": "red",
+            "item_name": "Red top",
+            "formality": "casual",
+            "needs_review": False,
+        }
+        with patch("inference.garment_analysis.analyse_photo", return_value=analysis):
+            response = self.client.post(
+                "/clothing/detect", headers=self.alice,
+                files={"image": ("x.png", _png((255, 0, 0)), "image/png")},
+            )
         self.assertEqual(200, response.status_code, response.text)
         body = response.json()
         self.assertGreaterEqual(len(body["suggestions"]), 1)
         self.assertTrue(body["item_name"])
         self.assertTrue(body["color_hex"].startswith("#"))
+        after_ids = {
+            item["ItemId"]
+            for item in self.client.get("/clothing", headers=self.alice).json()
+        }
+        self.assertEqual(before_ids, after_ids)
         response = self.client.post(
             "/clothing/detect", headers=self.alice,
             files={"image": ("x.png", b"not an image", "image/png")},

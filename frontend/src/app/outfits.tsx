@@ -236,6 +236,7 @@ export default function MyOutfitsScreen() {
       >
         <View style={styles.header}>
           <AppNavigationDrawer />
+          <Text style={styles.logo}>stylista.</Text>
           <Pressable
             accessibilityRole="button"
             onPress={() => router.back()}
@@ -243,18 +244,27 @@ export default function MyOutfitsScreen() {
           >
             <Text style={styles.backText}>BACK</Text>
           </Pressable>
-          <Text style={styles.logo}>stylista.</Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.push('/outfit-builder')}
-            style={styles.createButton}
-          >
-            <Text style={styles.createText}>＋ CREATE</Text>
-          </Pressable>
         </View>
         <Text style={styles.eyebrow}>YOUR PERSONAL STYLE SPACE</Text>
         <Text style={styles.title}>My Outfits</Text>
         <Text style={styles.subtitle}>Looks you have put together.</Text>
+        <Pressable
+          accessibilityLabel="Create an outfit from your wardrobe"
+          accessibilityRole="button"
+          onPress={() => router.push('/outfit-builder')}
+          style={styles.createButton}
+        >
+          <View style={styles.createIconWrap}>
+            <Text style={styles.createIcon}>＋</Text>
+          </View>
+          <View style={styles.createCopy}>
+            <Text style={styles.createText}>Create an outfit</Text>
+            <Text style={styles.createHint}>
+              Build complete looks from your wardrobe
+            </Text>
+          </View>
+          <Text style={styles.createArrow}>›</Text>
+        </Pressable>
 
         {notice ? (
           <AuthMessage message={notice} type="success" />
@@ -334,15 +344,8 @@ export default function MyOutfitsScreen() {
           <View style={styles.stateCard}>
             <Text style={styles.emptyTitle}>No saved outfits yet.</Text>
             <Text style={styles.mutedText}>
-              Create a look with pieces from your Digital Wardrobe.
+              Your saved looks will appear here.
             </Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => router.push('/outfit-builder')}
-              style={styles.primaryButton}
-            >
-              <Text style={styles.primaryText}>CREATE AN OUTFIT</Text>
-            </Pressable>
           </View>
         ) : visibleOutfits.length === 0 ? (
           <View style={styles.stateCard}>
@@ -613,15 +616,50 @@ const styles = StyleSheet.create({
     letterSpacing: -1,
   },
   createButton: {
-    borderColor: authPalette.rose,
-    borderRadius: 9,
-    borderWidth: 1,
-    paddingHorizontal: 9,
-    paddingVertical: 9,
+    alignItems: 'center',
+    alignSelf: 'center',
+    backgroundColor: '#946A6B',
+    borderRadius: 18,
+    flexDirection: 'row',
+    gap: 14,
+    justifyContent: 'center',
+    marginBottom: 2,
+    marginTop: 20,
+    maxWidth: 460,
+    minHeight: 82,
+    paddingHorizontal: 18,
+    width: '100%',
+  },
+  createIconWrap: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    borderRadius: 14,
+    height: 48,
+    justifyContent: 'center',
+    width: 48,
+  },
+  createIcon: {
+    color: '#FFFFFF',
+    fontSize: 28,
+    fontWeight: '300',
+    lineHeight: 32,
+  },
+  createCopy: {
+    flex: 1,
+  },
+  createHint: {
+    color: 'rgba(255, 255, 255, 0.84)',
+    fontSize: 11,
+    marginTop: 4,
+  },
+  createArrow: {
+    color: '#FFFFFF',
+    fontSize: 28,
+    fontWeight: '300',
   },
   createText: {
-    color: authPalette.rose,
-    fontSize: 9,
+    color: '#FFFFFF',
+    fontSize: 16,
     fontWeight: '600',
   },
   eyebrow: {
@@ -723,21 +761,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
     textAlign: 'center',
-  },
-  primaryButton: {
-    alignItems: 'center',
-    backgroundColor: authPalette.charcoal,
-    borderRadius: 10,
-    justifyContent: 'center',
-    marginTop: 8,
-    minHeight: 46,
-    paddingHorizontal: 18,
-  },
-  primaryText: {
-    color: '#FFFFFF',
-    fontSize: 10,
-    fontWeight: '600',
-    letterSpacing: 1,
   },
   retryButton: {
     alignSelf: 'flex-start',

@@ -469,7 +469,9 @@ export default function OutfitBuilderScreen() {
           </View>
           <Text style={styles.eyebrow}>YOUR WARDROBE, YOUR WAY</Text>
           <Text style={styles.title}>{isEditing ? 'Edit your outfit' : 'Create an Outfit'}</Text>
-          <Text style={styles.subtitle}>Mix and match your wardrobe.</Text>
+          {isEditing ? (
+            <Text style={styles.subtitle}>Mix and match your wardrobe.</Text>
+          ) : null}
 
           {error ? <AuthMessage message={error} /> : null}
           {loading ? (
@@ -498,34 +500,15 @@ export default function OutfitBuilderScreen() {
                   updatePageRecallVisibility(pageScrollOffsetRef.current);
                 }}
               >
-                <View style={styles.sectionHeading}>
-                  <Text style={styles.sectionTitle}>Flat-lay preview</Text>
-                  <Text style={styles.countText}>{selectedItems.length} pieces</Text>
-                </View>
                 {token ? (
                   <OutfitFlatLay
+                    enableVariations
                     items={selectedItems}
                     sizeAdjustments={sizeAdjustments}
                     token={token}
                   />
                 ) : null}
               </View>
-              {selectedItems.length > 0 ? (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() =>
-                    router.push({
-                      pathname: '/dummy-preview-prototype',
-                      params: { itemIds: selectedItems.map((item) => item.ItemId).join(',') },
-                    })
-                  }
-                  style={styles.dummyPreviewPrototypeButton}
-                >
-                  <Text style={styles.dummyPreviewPrototypeText}>
-                    OPEN DUMMY OUTFIT PREVIEW
-                  </Text>
-                </Pressable>
-              ) : null}
               {Object.keys(sizeAdjustments).length > 0 ? (
                 <Pressable
                   accessibilityRole="button"
@@ -1304,21 +1287,6 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '600',
     letterSpacing: 0.6,
-  },
-  dummyPreviewPrototypeButton: {
-    alignSelf: 'flex-start',
-    borderColor: authPalette.charcoal,
-    borderRadius: 9,
-    borderWidth: 1,
-    marginTop: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-  },
-  dummyPreviewPrototypeText: {
-    color: authPalette.charcoal,
-    fontSize: 10,
-    fontWeight: '600',
-    letterSpacing: 0.4,
   },
   addButton: {
     borderColor: authPalette.rose,

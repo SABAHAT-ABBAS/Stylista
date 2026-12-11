@@ -8,6 +8,7 @@ export type BodySlot =
   | 'hijab'
   | 'accessory'
   | 'layer'
+  | 'scarf'
   | 'top'
   | 'longTop'
   | 'body'
@@ -40,8 +41,8 @@ const CATEGORY_SLOTS: Record<string, BodySlot> = {
   khussa: 'shoes',
   dupatta: 'dupatta',
   hijab: 'hijab',
-  scarf: 'hijab',
-  scarves: 'hijab',
+  scarf: 'scarf',
+  scarves: 'scarf',
   bags: 'bag',
   bag: 'bag',
   accessories: 'accessory',
@@ -50,16 +51,35 @@ const CATEGORY_SLOTS: Record<string, BodySlot> = {
 
 export function slotFor(item: ClothingItem): BodySlot {
   const key = item.CategoryName.trim().toLowerCase();
+  const itemName = (item.ItemName ?? '').trim().toLowerCase();
+  const description = `${key} ${itemName}`;
+  if (description.includes('hijab') || description.includes('headscarf')) {
+    return 'hijab';
+  }
+  if (/\b(muffler|scarf|stole)\b/.test(description)) {
+    return 'scarf';
+  }
+  if (
+    (key === 'tops' || key === 'top') &&
+    /\b(sweater|cardigan|jacket|coat|blazer|overshirt)\b/.test(itemName)
+  ) {
+    return 'layer';
+  }
   if (CATEGORY_SLOTS[key]) {
     return CATEGORY_SLOTS[key];
   }
-  const text = `${key} ${item.ItemName ?? ''}`.toLowerCase();
+  const text = description;
   if (text.includes('shoe') || text.includes('sneaker') || text.includes('heel')) return 'shoes';
   if (text.includes('jean') || text.includes('trouser') || text.includes('skirt')) return 'bottom';
-  if (text.includes('jacket') || text.includes('coat') || text.includes('cardigan')) return 'layer';
+  if (
+    text.includes('jacket') ||
+    text.includes('coat') ||
+    text.includes('cardigan') ||
+    text.includes('sweater') ||
+    text.includes('blazer')
+  ) return 'layer';
   if (text.includes('dress') || text.includes('gown')) return 'body';
   if (text.includes('bag')) return 'bag';
-  if (text.includes('hijab') || text.includes('headscarf')) return 'hijab';
   return 'top';
 }
 
@@ -78,20 +98,20 @@ export interface PixelPiece {
 // the widest it may get as a fraction of the canvas width, and fallback shapes
 // used until the real photo has loaded.
 const LENGTH: Record<BodySlot, number> = {
-  hijab: 0.22, top: 0.3, longTop: 0.44, body: 0.72, bottom: 0.5, longBottom: 0.5,
+  hijab: 0.22, scarf: 0.18, top: 0.3, longTop: 0.44, body: 0.72, bottom: 0.5, longBottom: 0.5,
   layer: 0.33, shoes: 0.07, dupatta: 0.5, bag: 0.15, accessory: 0.06,
 };
 const MAX_WIDTH: Record<BodySlot, number> = {
-  hijab: 0.46, top: 0.74, longTop: 0.74, body: 0.8, bottom: 0.6, longBottom: 0.8,
+  hijab: 0.46, scarf: 0.52, top: 0.74, longTop: 0.74, body: 0.8, bottom: 0.6, longBottom: 0.8,
   layer: 0.9, shoes: 0.42, dupatta: 0.34, bag: 0.3, accessory: 0.2,
 };
 const DEFAULT_ASPECT: Record<BodySlot, number> = {
-  hijab: 0.7, top: 1, longTop: 0.72, body: 0.42, bottom: 0.45, longBottom: 0.7,
+  hijab: 0.7, scarf: 1.8, top: 1, longTop: 0.72, body: 0.42, bottom: 0.45, longBottom: 0.7,
   layer: 0.9, shoes: 2, dupatta: 0.45, bag: 1, accessory: 1,
 };
 const Z: Record<BodySlot, number> = {
   shoes: 1, bottom: 2, longBottom: 2, dupatta: 3, body: 4, longTop: 5, top: 5,
-  layer: 6, hijab: 7, bag: 8, accessory: 9,
+  layer: 6, hijab: 7, scarf: 8, bag: 9, accessory: 10,
 };
 
 /**
@@ -141,6 +161,10 @@ export function layoutOnBody(
     const height = Math.min(width / aspect, 0.36 * F);
     boxes.push({ slot: 'hijab', y: 0, width, height });
     torsoTop = Math.min(height * 0.6, width * 0.95); // shoulders start at the chin
+  }
+  if (bySlot.has('scarf')) {
+    const s = size('scarf');
+    boxes.push({ slot: 'scarf', y: torsoTop + 0.08 * F, ...s });
   }
   // An outer layer worn on its own (cardigan, jacket) acts as the top.
   if (bySlot.has('layer') && !bySlot.has('top') && !bySlot.has('longTop') && !bySlot.has('body')) {

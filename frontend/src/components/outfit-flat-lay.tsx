@@ -5,13 +5,17 @@ import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'rea
 import { AuthenticatedClothingImage } from '@/components/authenticated-clothing-image';
 import { DummyOutfitComposition } from '@/components/dummy-outfit-composition';
 import { authPalette } from '@/components/auth-ui';
-import { layoutFlatLay } from '@/lib/outfit-composition';
-import {
-  createStyledLook,
-  type ClothingItem,
-} from '@/lib/api';
+import { availableStyledLookVariations, layoutFlatLay } from '@/lib/outfit-composition';
+import { createStyledLook, type ClothingItem, type StyledLookVariation } from '@/lib/api';
 
 type PreviewMode = 'board' | 'mannequin';
+
+const VARIATION_LABELS: Record<StyledLookVariation, string> = {
+  editorial: 'Editorial',
+  layered: 'Layered',
+  open: 'Open',
+  'front-tuck': 'Front tuck',
+};
 
 // One Board flat-lay render at a time so local backend cutouts stay responsive.
 let styledLookQueue: Promise<unknown> = Promise.resolve();
@@ -43,12 +47,14 @@ export function OutfitFlatLay({
   token,
   compact = false,
   previewFrame = false,
+  enableVariations = false,
   sizeAdjustments = {},
 }: {
   items: ClothingItem[];
   token: string;
   compact?: boolean;
   previewFrame?: boolean;
+  enableVariations?: boolean;
   sizeAdjustments?: Record<number, number>;
 }) {
   const [boardUri, setBoardUri] = useState<string | null>(null);
@@ -56,29 +62,35 @@ export function OutfitFlatLay({
   const [boardFailedKey, setBoardFailedKey] = useState('');
   const [retryCount, setRetryCount] = useState(0);
   const [view, setView] = useState<PreviewMode>('board');
+  const [selectedVariation, setSelectedVariation] =
+    useState<StyledLookVariation>('editorial');
 
   const itemsKey = items
     .map((item) => item.ItemId)
     .sort((a, b) => a - b)
     .join(',');
 
-  const boardRequestKey = `board:${itemsKey}`;
+  const variationOptions = availableStyledLookVariations(items);
+  const variation = variationOptions.includes(selectedVariation)
+    ? selectedVariation
+    : 'editorial';
+  const boardRequestKey = `${variation}:${itemsKey}`;
   const boardReady = Boolean(boardUri) && boardKey === boardRequestKey;
-  const boardLoading = view === 'board' && !boardReady && boardFailedKey !== boardRequestKey;
-  const boardFailed = view === 'board' && !boardReady && boardFailedKey === boardRequestKey;
-  const showPreviousBoard = boardLoading && Boolean(boardUri);
+  const boardLoading =
+    view === 'board' && !boardReady && boardFailedKey !== boardRequestKey;
+  const boardFailed =
+    view === 'board' && !boardReady && boardFailedKey === boardRequestKey;
 
-  // Existing Board flat-lay flow — unchanged backend endpoint (/outfits/styled-look, style="board").
   useEffect(() => {
     let active = true;
     if (!token || items.length === 0 || view !== 'board') return undefined;
     const ids = items.map((item) => item.ItemId);
-    const key = `board:${ids
+    const key = `${variation}:${ids
       .slice()
       .sort((a, b) => a - b)
       .join(',')}`;
     queueStyledLook(() =>
-      active ? createStyledLook(token, ids, 'board') : Promise.reject(new Error('skipped')),
+      active ? createStyledLook(token, ids, 'board', variation) : Promise.reject(new Error('skipped')),
     )
       .then(async (result) => {
         const uri = await downloadProtectedImage(
@@ -99,10 +111,10 @@ export function OutfitFlatLay({
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, itemsKey, retryCount, view]);
+  }, [token, itemsKey, retryCount, variation, view]);
 
   const boardAspectRatio = 900 / 1200;
-  const localLayout = layoutFlatLay(items);
+  const localLayout = layoutFlatLay(items, variation);
 
   return (
     <View
@@ -123,7 +135,12 @@ export function OutfitFlatLay({
                 onPress={() => setView(option)}
                 style={[styles.viewChip, view === option && styles.viewChipActive]}
               >
-                <Text style={[styles.viewChipText, view === option && styles.viewChipTextActive]}>
+                <Text
+                  style={[
+                    styles.viewChipText,
+                    view === option && styles.viewChipTextActive,
+                  ]}
+                >
                   {option === 'board' ? 'Board' : 'Dress form'}
                 </Text>
               </Pressable>
@@ -136,82 +153,124 @@ export function OutfitFlatLay({
         <Text style={styles.empty}>Your selected pieces will appear here.</Text>
       ) : view === 'board' ? (
         <View style={[styles.composition, previewFrame && styles.compositionPreviewFrame]}>
-          <View style={[styles.stage, previewFrame && styles.stagePreviewFrame]}>
-            {(boardReady || showPreviousBoard) && boardUri ? (
-              <Image
-                accessibilityLabel="Your flat-lay outfit board"
-                onError={() => {
-                  setBoardUri((current) => current === boardUri ? null : current);
-                  if (boardKey === boardRequestKey) {
-                    setBoardKey('');
-                    setBoardFailedKey(boardRequestKey);
-                  } else {
-                    setBoardKey((current) => current === boardKey ? '' : current);
+          <View style={styles.stageRow}>
+            <View
+              style={[
+                styles.stage,
+                previewFrame && styles.stagePreviewFrame,
+                enableVariations && variationOptions.length > 1 && styles.stageWithVariations,
+              ]}
+            >
+              {boardReady && boardUri ? (
+                <Image
+                  accessibilityLabel="Your flat-lay outfit board"
+                  onError={() => {
+                    setBoardUri((current) => current === boardUri ? null : current);
+                    if (boardKey === boardRequestKey) {
+                      setBoardKey('');
+                      setBoardFailedKey(boardRequestKey);
+                    } else {
+                      setBoardKey((current) => current === boardKey ? '' : current);
+                    }
+                  }}
+                  resizeMode="contain"
+                  source={{ uri: boardUri }}
+                  style={
+                    previewFrame
+                      ? styles.boardImagePreviewFrame
+                      : [styles.boardImage, { aspectRatio: boardAspectRatio }]
                   }
-                }}
-                resizeMode="contain"
-                source={{ uri: boardUri }}
-                style={
-                  previewFrame
-                    ? [styles.boardImagePreviewFrame, showPreviousBoard && styles.dimmed]
-                    : [styles.boardImage, { aspectRatio: boardAspectRatio }, showPreviousBoard && styles.dimmed]
-                }
-              />
-            ) : null}
-            {!boardReady && !showPreviousBoard ? (
-              <View
-                accessibilityLabel="Local flat-lay outfit preview"
-                style={[
-                  previewFrame
-                    ? styles.localBoardPreviewFrame
-                    : [styles.localBoard, { aspectRatio: boardAspectRatio }],
-                  boardLoading && styles.dimmed,
-                ]}
-              >
-                {localLayout.map((position) => (
-                  <View
-                    key={position.item.ItemId}
+                />
+              ) : null}
+              {!boardReady ? (
+                <View
+                  accessibilityLabel="Local flat-lay outfit preview"
+                  style={[
+                    previewFrame
+                      ? styles.localBoardPreviewFrame
+                      : [styles.localBoard, { aspectRatio: boardAspectRatio }],
+                    boardLoading && styles.dimmed,
+                  ]}
+                >
+                  {localLayout.map((position) => (
+                    <View
+                      key={position.item.ItemId}
+                      style={[
+                        styles.localPiece,
+                        {
+                          left: `${position.left}%`,
+                          top: `${position.top}%`,
+                          width: `${position.width}%`,
+                          height: `${position.height}%`,
+                          zIndex: position.zIndex,
+                          transform: [{ scale: sizeAdjustments[position.item.ItemId] ?? 1 }],
+                        },
+                      ]}
+                    >
+                      <AuthenticatedClothingImage
+                        cutoutOnly
+                        item={position.item}
+                        preferCutout
+                        style={styles.localImage}
+                        token={token}
+                      />
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+              {boardLoading ? (
+                <View
+                  accessibilityLiveRegion="polite"
+                  pointerEvents="none"
+                  style={styles.loadingOverlay}
+                >
+                  <View style={styles.loadingCard}>
+                    <ActivityIndicator
+                      color={authPalette.charcoal}
+                      size={compact ? 'small' : 'large'}
+                    />
+                    <Text style={[styles.loadingTitle, compact && styles.loadingTitleCompact]}>
+                      Styling your look…
+                    </Text>
+                    {!compact ? (
+                      <Text style={styles.loadingHint}>This takes a few seconds the first time.</Text>
+                    ) : null}
+                  </View>
+                </View>
+              ) : null}
+            </View>
+            {enableVariations && variationOptions.length > 1 ? (
+              <View accessibilityLabel="Choose a styling variation" style={styles.variationSelector}>
+                <Text style={styles.variationHeading}>STYLE</Text>
+                {variationOptions.map((option, index) => (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: option === variation }}
+                    key={option}
+                    onPress={() => setSelectedVariation(option)}
                     style={[
-                      styles.localPiece,
-                      {
-                        left: `${position.left}%`,
-                        top: `${position.top}%`,
-                        width: `${position.width}%`,
-                        height: `${position.height}%`,
-                        zIndex: position.zIndex,
-                        transform: [{ scale: sizeAdjustments[position.item.ItemId] ?? 1 }],
-                      },
+                      styles.variationOption,
+                      option === variation && styles.variationOptionActive,
                     ]}
                   >
-                    <AuthenticatedClothingImage
-                      cutoutOnly
-                      item={position.item}
-                      preferCutout
-                      style={styles.localImage}
-                      token={token}
-                    />
-                  </View>
+                    <Text
+                      style={[
+                        styles.variationNumber,
+                        option === variation && styles.variationTextActive,
+                      ]}
+                    >
+                      {index + 1}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.variationText,
+                        option === variation && styles.variationTextActive,
+                      ]}
+                    >
+                      {VARIATION_LABELS[option]}
+                    </Text>
+                  </Pressable>
                 ))}
-              </View>
-            ) : null}
-            {boardLoading ? (
-              <View
-                accessibilityLiveRegion="polite"
-                pointerEvents="none"
-                style={styles.loadingOverlay}
-              >
-                <View style={styles.loadingCard}>
-                  <ActivityIndicator
-                    color={authPalette.charcoal}
-                    size={compact ? 'small' : 'large'}
-                  />
-                  <Text style={[styles.loadingTitle, compact && styles.loadingTitleCompact]}>
-                    Styling your look…
-                  </Text>
-                  {!compact ? (
-                    <Text style={styles.loadingHint}>This takes a few seconds the first time.</Text>
-                  ) : null}
-                </View>
               </View>
             ) : null}
           </View>
@@ -220,7 +279,7 @@ export function OutfitFlatLay({
               <Text style={[styles.caption, compact && styles.compactCaption]}>
                 {boardFailed
                   ? 'Could not render the saved board. Showing a local flat-lay preview.'
-                  : `${items.length} ${items.length === 1 ? 'piece' : 'pieces'} from your wardrobe`}
+                  : `${items.length} ${items.length === 1 ? 'piece' : 'pieces'} · a 2D composition, not a garment transformation`}
               </Text>
               {boardFailed ? (
                 <Pressable
@@ -283,6 +342,29 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     width: '100%',
   },
+  viewToggle: {
+    backgroundColor: 'rgba(255,255,255,0.7)',
+    borderRadius: 14,
+    flexDirection: 'row',
+    flexShrink: 0,
+    padding: 2,
+  },
+  viewChip: {
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  viewChipActive: {
+    backgroundColor: authPalette.charcoal,
+  },
+  viewChipText: {
+    color: authPalette.muted,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  viewChipTextActive: {
+    color: '#FFFFFF',
+  },
   heading: {
     color: authPalette.charcoal,
     flexShrink: 1,
@@ -304,10 +386,21 @@ const styles = StyleSheet.create({
     flex: 1,
     height: '100%',
   },
+  stageRow: {
+    alignItems: 'stretch',
+    flexDirection: 'row',
+    gap: 8,
+    width: '100%',
+  },
   stage: {
     alignItems: 'center',
     position: 'relative',
     width: '100%',
+  },
+  stageWithVariations: {
+    flex: 1,
+    minWidth: 0,
+    width: 'auto',
   },
   stagePreviewFrame: {
     flex: 1,
@@ -345,40 +438,54 @@ const styles = StyleSheet.create({
     color: authPalette.muted,
     fontSize: 12,
   },
+  variationSelector: {
+    gap: 5,
+    justifyContent: 'center',
+    width: 84,
+  },
+  variationHeading: {
+    color: authPalette.muted,
+    fontSize: 9,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    marginBottom: 2,
+    textAlign: 'center',
+  },
+  variationOption: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.72)',
+    borderColor: '#DED2C7',
+    borderRadius: 12,
+    borderWidth: 1,
+    gap: 3,
+    justifyContent: 'center',
+    minHeight: 45,
+    paddingHorizontal: 3,
+    paddingVertical: 5,
+  },
+  variationOptionActive: {
+    backgroundColor: authPalette.charcoal,
+    borderColor: authPalette.charcoal,
+  },
+  variationNumber: {
+    color: authPalette.muted,
+    fontSize: 9,
+    fontWeight: '700',
+  },
+  variationText: {
+    color: authPalette.charcoal,
+    fontSize: 9,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  variationTextActive: {
+    color: '#FFFFFF',
+  },
   formView: {
     gap: 8,
     width: '100%',
   },
   formCaption: {
-    color: authPalette.muted,
-    fontSize: 12,
-    lineHeight: 17,
-    textAlign: 'center',
-  },
-  mannequinCard: {
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.84)',
-    borderRadius: 18,
-    gap: 10,
-    paddingHorizontal: 18,
-    paddingVertical: 22,
-    width: '100%',
-  },
-  mannequinCardCompact: {
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 14,
-  },
-  mannequinTitle: {
-    color: authPalette.charcoal,
-    fontSize: 15,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  mannequinTitleCompact: {
-    fontSize: 13,
-  },
-  mannequinHint: {
     color: authPalette.muted,
     fontSize: 12,
     lineHeight: 17,
@@ -431,29 +538,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
     height: '100%',
     width: '100%',
-  },
-  viewToggle: {
-    backgroundColor: 'rgba(255,255,255,0.7)',
-    borderRadius: 14,
-    flexDirection: 'row',
-    flexShrink: 0,
-    padding: 2,
-  },
-  viewChip: {
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  viewChipActive: {
-    backgroundColor: authPalette.charcoal,
-  },
-  viewChipText: {
-    color: authPalette.muted,
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  viewChipTextActive: {
-    color: '#FFFFFF',
   },
   caption: {
     color: authPalette.muted,

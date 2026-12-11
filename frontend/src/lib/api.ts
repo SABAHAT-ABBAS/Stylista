@@ -686,17 +686,21 @@ export interface StyledLookResult {
   cached: boolean;
 }
 
-/** The user's own garment photos composed on an invisible mannequin (local, free). */
+export type StyledLookVariation = 'editorial' | 'layered' | 'open' | 'front-tuck';
+
+/** The user's own garment photos arranged in a local flat-lay composition. */
 export type StyledLookStyle = 'board' | 'body';
 
+/** A 2D board arrangement using only the selected wardrobe pieces. */
 export function createStyledLook(
   token: string,
   itemIds: number[],
   style: StyledLookStyle = 'board',
+  variation: StyledLookVariation = 'editorial',
 ): Promise<StyledLookResult> {
   return request<StyledLookResult>('/outfits/styled-look', {
     method: 'POST',
-    body: { item_ids: itemIds, style },
+    body: { item_ids: itemIds, style, variation },
     token,
   });
 }

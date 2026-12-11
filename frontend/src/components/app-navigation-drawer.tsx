@@ -18,7 +18,6 @@ import { clearAuthToken, forgetSavedPassword } from '@/lib/auth-storage';
 const NAVIGATION_ITEMS = [
   { label: 'My Wardrobe', path: '/wardrobe' },
   { label: 'My Outfits', path: '/outfits' },
-  { label: 'Styling Studio', path: '/outfit-builder' },
   { label: 'Suggestions', path: '/suggestions' },
   { label: 'Ask Stylista', path: '/stylist' },
 ] as const;
@@ -29,6 +28,11 @@ export function AppNavigationDrawer() {
   const [open, setOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [error, setError] = useState('');
+  const isOutfitFlow =
+    pathname === '/outfits' ||
+    pathname === '/outfit-builder' ||
+    pathname === '/generated-outfits' ||
+    pathname.startsWith('/outfit/');
 
   async function logout(): Promise<void> {
     setLoggingOut(true);
@@ -91,10 +95,9 @@ export function AppNavigationDrawer() {
             </View>
             <ScrollView contentContainerStyle={styles.items}>
               {NAVIGATION_ITEMS.map((item) => {
-                const selected =
-                  pathname === item.path ||
-                  (item.path === '/outfit-builder' &&
-                    pathname.startsWith('/outfit/'));
+                const selected = item.path === '/outfits'
+                  ? isOutfitFlow
+                  : pathname === item.path;
                 return (
                   <Pressable
                     accessibilityRole="button"

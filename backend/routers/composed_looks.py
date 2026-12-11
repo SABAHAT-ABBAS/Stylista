@@ -24,13 +24,14 @@ if str(ML_DIR) not in sys.path:
 UPLOAD_DIRECTORY = Path(__file__).resolve().parents[1] / "uploads"
 CUTOUT_DIRECTORY = UPLOAD_DIRECTORY / "cutouts"
 LOOK_DIRECTORY = UPLOAD_DIRECTORY / "styled_looks"
-COMPOSER_VERSION = "c9"
+COMPOSER_VERSION = "c12"
 
 
 class StyledLookRequest(BaseModel):
     item_ids: list[int] = Field(min_length=1, max_length=24)
     # "board": composed flat-lay outfit (default); "body": local garment layout
     style: Literal["board", "body"] = "board"
+    variation: Literal["editorial", "layered", "open", "front-tuck"] = "editorial"
 
 
 class StyledLookResponse(BaseModel):
@@ -135,8 +136,9 @@ def create_styled_look(
     pieces, parts = [], [COMPOSER_VERSION, payload.style]
     for item, category in rows:
         image, digest = _cutout(item, category)
-        pieces.append((category, image))
+        pieces.append((category, item.ItemName or "", image))
         parts.append(f"{item.ItemId}:{category}:{digest[:12]}")
+    parts.append(payload.variation)
     filename = f"{current_user.UserId}-{hashlib.sha256('|'.join(sorted(parts)).encode()).hexdigest()[:24]}.jpg"
     target = LOOK_DIRECTORY / filename
     url = str(request.url_for("get_styled_look", filename=filename))
@@ -146,13 +148,14 @@ def create_styled_look(
     from inference.outfit_board import compose_board
     from inference.outfit_composer import compose_outfit
 
-    render = compose_board if payload.style == "board" else compose_outfit
-
     try:
         from ml_gate import heavy
 
         with heavy():
-            composed = render(pieces)
+            if payload.style == "board":
+                composed = compose_board(pieces, variation=payload.variation)
+            else:
+                composed = compose_outfit(pieces)
     except Exception as exc:
         logger.exception("Outfit composition failed")
         raise HTTPException(

@@ -31,8 +31,11 @@ registerHooks({
   },
 });
 
-const { layoutFlatLay } = await import(
+const { availableStyledLookVariations, layoutFlatLay } = await import(
   pathToFileURL(path.resolve(frontendRoot, 'src/lib/outfit-composition.ts')).href
+);
+const { slotFor } = await import(
+  pathToFileURL(path.resolve(frontendRoot, 'src/lib/outfit-body-layout.ts')).href
 );
 
 function item(ItemId, CategoryName, ItemName = CategoryName) {
@@ -70,4 +73,86 @@ test('flat-lay keeps core garments and all finishing pieces in separate bounded 
       assert.equal(overlaps, false);
     }
   }
+});
+
+test('only offers wardrobe-supported variations and rearranges the same selected pieces', () => {
+  const selected = [
+    item(1, 'Tops', 'Cotton top'),
+    item(2, 'Bottoms', 'Wide-leg jeans'),
+    item(3, 'Outerwear', 'Wool coat'),
+    item(4, 'Shoes'),
+  ];
+  assert.deepEqual(availableStyledLookVariations(selected), [
+    'editorial',
+    'layered',
+    'open',
+    'front-tuck',
+  ]);
+
+  const layouts = ['editorial', 'layered', 'open', 'front-tuck'].map((variation) =>
+    layoutFlatLay(selected, variation),
+  );
+  for (const positions of layouts) {
+    assert.deepEqual(
+      positions.map((position) => position.item.ItemId).sort((a, b) => a - b),
+      selected.map((piece) => piece.ItemId),
+    );
+  }
+
+  const editorialLayer = layouts[0].find((position) => position.item.ItemId === 3);
+  const layeredLayer = layouts[1].find((position) => position.item.ItemId === 3);
+  const openLayer = layouts[2].find((position) => position.item.ItemId === 3);
+  const tuckedTop = layouts[3].find((position) => position.item.ItemId === 1);
+  const tuckedBottom = layouts[3].find((position) => position.item.ItemId === 2);
+  assert.notEqual(editorialLayer.left, layeredLayer.left);
+  assert.notEqual(layeredLayer.width, openLayer.width);
+  assert.ok(tuckedBottom.zIndex > tuckedTop.zIndex);
+});
+
+test('does not offer an open-layer option for a selected sweater', () => {
+  assert.deepEqual(
+    availableStyledLookVariations([
+      item(1, 'Tops', 'Cotton top'),
+      item(2, 'Bottoms', 'Jeans'),
+      item(3, 'Outerwear', 'Sweater'),
+    ]),
+    ['editorial', 'layered', 'front-tuck'],
+  );
+});
+
+test('offers an open overshirt only when another selected top can serve as the inner layer', () => {
+  const shirt = item(1, 'Tops', 'Button-down shirt');
+  const innerTop = item(2, 'Tops', 'Fitted tank');
+  assert.deepEqual(availableStyledLookVariations([shirt]), ['editorial']);
+  assert.deepEqual(availableStyledLookVariations([shirt, innerTop]), [
+    'editorial',
+    'open',
+  ]);
+  const openLayout = layoutFlatLay([shirt, innerTop], 'open');
+  const mainTop = openLayout.find((position) => position.item.ItemId === innerTop.ItemId);
+  const openShirt = openLayout.find((position) => position.item.ItemId === shirt.ItemId);
+  assert.equal(openShirt.left, 2);
+  assert.equal(mainTop.left, 3);
+});
+
+test('places outerwear and neckwear over the main outfit in the default board layout', () => {
+  const selected = [
+    item(1, 'Tops', 'Cotton shirt'),
+    item(2, 'Bottoms', 'Jeans'),
+    item(3, 'Outerwear', 'Light jacket'),
+    item(4, 'Hijab', 'Everyday hijab'),
+    item(5, 'Accessories', 'Wool muffler'),
+  ];
+  const positions = layoutFlatLay(selected);
+  const jacket = positions.find((position) => position.item.ItemId === 3);
+  const hijab = positions.find((position) => position.item.ItemId === 4);
+  const muffler = positions.find((position) => position.item.ItemId === 5);
+
+  assert.equal(slotFor(selected[4]), 'scarf');
+  assert.ok(jacket.left < 69);
+  assert.ok(hijab.left < 69);
+  assert.ok(muffler.left < 69);
+  assert.ok(jacket.zIndex > 2);
+  assert.ok(hijab.top < jacket.top);
+  assert.ok(muffler.top > hijab.top);
 });

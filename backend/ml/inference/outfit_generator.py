@@ -22,6 +22,10 @@ import numpy as np
 
 from inference.aggregation import aggregate_outfit_features
 from inference.category_inference import CategoryInferenceError, resolve_category
+from inference.fashion_compatibility import (
+    assess_fashion_compatibility,
+    classify_garment,
+)
 from inference.recommendation import (
     FeedbackProfile,
     preference_adjustment,
@@ -48,18 +52,6 @@ from inference.stylista_recommender import (
 MAX_SEEDS = 24
 MAX_EVALUATIONS = 140
 
-DESI_CATEGORIES = frozenset({
-    "kurti", "kameez", "shalwar", "dupatta", "shalwar kameez", "traditional wear",
-    "lehenga", "saree", "saree blouse", "gown", "sherwani", "kurta (men)",
-    "khussa", "waistcoat", "petticoat", "palazzo",
-})
-WESTERN_CATEGORIES = frozenset({
-    "dresses", "suit",
-})
-WESTERN_NAME_HINTS = ("jean", "denim", "skirt", "short", "hoodie", "sweatshirt", "t-shirt", "tee", "sneaker", "blazer")
-DESI_NAME_HINTS = ("kurti", "kurta", "kameez", "shalwar", "salwar", "dupatta", "palazzo", "lehenga", "saree", "khussa", "sherwani", "anarkali")
-
-
 def resolve_slot(item: WardrobeItem) -> str | None:
     try:
         return resolve_category(item.category_name)
@@ -68,17 +60,38 @@ def resolve_slot(item: WardrobeItem) -> str | None:
 
 
 def _item_style_family(item: WardrobeItem) -> str:
-    cat = _normalize(item.category_name)
-    if cat in DESI_CATEGORIES:
+    profile = classify_garment(
+        item.category_name,
+        resolve_slot(item) or "",
+        item.label,
+        item.style_name,
+        model_label=item.model_label,
+    )
+    if profile.context == "traditional":
         return "desi"
-    if cat in WESTERN_CATEGORIES:
-        return "western"
-    text = f"{item.label} {item.model_label or ''}".lower()
-    if any(hint in text for hint in DESI_NAME_HINTS):
-        return "desi"
-    if any(hint in text for hint in WESTERN_NAME_HINTS):
-        return "western"
-    return "neutral"
+    return profile.context if profile.context == "western" else "neutral"
+
+
+def _fashion_assessment(combo: Sequence[WardrobeItem]):
+    return assess_fashion_compatibility(
+        [item.category_name for item in combo],
+        [resolve_slot(item) or "" for item in combo],
+        [item.label for item in combo],
+        [item.style_name for item in combo],
+        model_labels=[item.model_label for item in combo],
+    )
+
+
+def _validate_combo(combo: Sequence[WardrobeItem], *, require_complete: bool) -> dict:
+    return validate_outfit_structure(
+        [item.category_name for item in combo],
+        [resolve_slot(item) or "" for item in combo],
+        item_labels=[item.label for item in combo],
+        require_complete=require_complete,
+        item_styles=[item.style_name for item in combo],
+        item_formality=[item.formality for item in combo],
+        model_labels=[item.model_label for item in combo],
+    )
 
 
 def _combo_style_label(combo: Sequence[WardrobeItem]) -> str:
@@ -93,23 +106,8 @@ def _combo_style_label(combo: Sequence[WardrobeItem]) -> str:
 
 
 def _is_valid_combo(combo: Sequence[WardrobeItem], *, require_complete: bool) -> bool:
-    if not combo:
-        return False
-    names = [item.category_name for item in combo]
-    resolved = [resolve_slot(item) or "" for item in combo]
-    if any(not cat for cat in resolved):
-        return False
-    labels = [item.label for item in combo]
-    return bool(
-        validate_outfit_structure(
-            names,
-            resolved,
-            item_labels=labels,
-            require_complete=require_complete,
-            item_styles=[item.style_name for item in combo],
-            item_formality=[item.formality for item in combo],
-            model_labels=[item.model_label for item in combo],
-        )["is_valid"]
+    return bool(combo) and all(resolve_slot(item) for item in combo) and bool(
+        _validate_combo(combo, require_complete=require_complete)["is_valid"]
     )
 
 
@@ -140,6 +138,7 @@ def _fast_item_fit(
 
     busy_count = sum(1 for item in existing if item.busy > 0.6)
     pattern_score = 0.45 if (candidate.busy > 0.6 and busy_count >= 1) else 0.9
+    fashion_score = _fashion_assessment((*existing, candidate)).score
 
     cand_family = _item_style_family(candidate)
     if style_hint == "desi":
@@ -150,11 +149,12 @@ def _fast_item_fit(
         style_score = 0.85
 
     return (
-        0.38 * color_avg
-        + 0.22 * formality_score
-        + 0.18 * clip_score
-        + 0.12 * pattern_score
+        0.30 * color_avg
+        + 0.18 * formality_score
+        + 0.14 * clip_score
+        + 0.10 * pattern_score
         + 0.10 * style_score
+        + 0.18 * fashion_score
     )
 
 
@@ -164,6 +164,8 @@ def score_combo_rules(combo: Sequence[WardrobeItem]) -> tuple[float, list[str], 
     reasons: list[str] = []
     v4_items = [_as_v4_item(item) for item in combo]
     slots = [resolve_slot(item) or "" for item in combo]
+    fashion = _fashion_assessment(combo)
+    reasons.extend(fashion.notes)
 
     # 1. Color harmony across all pairs
     pairs = list(combinations(range(len(combo)), 2))
@@ -249,13 +251,14 @@ def score_combo_rules(combo: Sequence[WardrobeItem]) -> tuple[float, list[str], 
     completeness_score = (0.72 if has_core else 0.35) + min(extras_present * 0.09, 0.28)
 
     total = (
-        0.32 * color_score
-        + 0.14 * pattern_score
-        + 0.16 * formality_score
-        + 0.10 * coherence_score
-        + 0.06 * dupatta_score
+        0.27 * color_score
+        + 0.12 * pattern_score
+        + 0.13 * formality_score
+        + 0.08 * coherence_score
+        + 0.05 * dupatta_score
         + 0.10 * style_score
-        + 0.12 * completeness_score
+        + 0.18 * fashion.score
+        + 0.07 * completeness_score
     )
     return float(np.clip(total, 0.0, 1.0)), reasons, style_label
 
@@ -832,10 +835,15 @@ def generate_outfits_from_selection(
 
     seeds = build_selection_seeds(selected_items)
     if not seeds:
+        validation = _validate_combo(selected_items, require_complete=False)
         return {
             "outfits": [],
             "selected_item_ids": selected_ids_ordered,
-            "message": "The selected items could not be matched to supported clothing categories.",
+            "message": (
+                validation["issues"][0]
+                if validation["issues"]
+                else "The selected items could not be matched to supported clothing categories."
+            ),
             "missing_categories": [],
             "candidates_checked": 0,
         }

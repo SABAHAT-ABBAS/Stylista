@@ -82,8 +82,9 @@ Per-item CLIP embeddings and colours are cached in `uploads/features/` so each p
 
 ## Styled look image (free, local)
 
-`POST /outfits/styled-look {item_ids}` arranges up to 24 of the user's own garment
-cut-outs as separate, non-overlapping cards on a flat-lay board
-(`ml/inference/outfit_board.py`). The optional `style="body"` output is an illustrative
-local garment layout, not an AI-fitted or universal mannequin preview. Results are
-cached in `uploads/styled_looks/`. No paid service or API key is required.
+`POST /outfits/styled-look {item_ids, variation}` arranges up to 24 of the user's own
+garment cut-outs on a flat-lay board (`ml/inference/outfit_board.py`). Board variations
+are `editorial`, `layered`, `open`, and `front-tuck`; they are local 2D image
+compositions, not AI garment transformations. The optional `style="body"` output
+remains available to existing API clients. Results are cached in `uploads/styled_looks/`.
+No paid service or API key is required.

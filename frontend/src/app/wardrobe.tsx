@@ -1408,12 +1408,6 @@ export default function WardrobeScreen() {
                 </Text>
               </Pressable>
             </View>
-            {!selectionMode && items.length > 0 ? (
-              <Text style={styles.longPressHint}>
-                Long-press any piece to select items for an outfit.
-              </Text>
-            ) : null}
-
             <View style={styles.filterCard}>
               <View style={styles.searchRow}>
                 <TextInput
@@ -2466,12 +2460,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '600',
     letterSpacing: 0.8,
-  },
-  longPressHint: {
-    color: authPalette.muted,
-    fontSize: 12,
-    marginBottom: 12,
-    marginTop: -6,
   },
   selectionActions: {
     alignItems: 'center',

@@ -123,14 +123,17 @@ class StructuralValidationTests(unittest.TestCase):
                 self.assertTrue(_check(names)["is_valid"])
                 self.assertFalse(_check(names, complete=True)["is_valid"])
 
-    def test_ethnic_ensembles_reject_jackets_and_unrelated_tops(self):
+    def test_ethnic_ensembles_allow_outerwear_but_reject_unrelated_tops(self):
         jacket = validate_outfit_structure(
-            ["Lehenga", "Outerwear"],
-            ["bottoms", "outerwear"],
+            ["Sherwani", "Outerwear"],
+            ["all-body", "outerwear"],
+            item_labels=["Wool sherwani", "Tailored coat"],
             require_complete=True,
         )
-        self.assertFalse(jacket["is_valid"])
-        self.assertTrue(any("jacket" in issue.lower() for issue in jacket["issues"]))
+        self.assertTrue(jacket["is_valid"], jacket["issues"])
+        self.assertTrue(
+            any("different fashion contexts" in warning for warning in jacket["warnings"])
+        )
 
         casual_top = validate_outfit_structure(
             ["Lehenga", "Tops"],
@@ -1270,10 +1273,11 @@ class OccasionLearningTests(unittest.TestCase):
             for entry in recommendations
         ))
 
-    def test_make_outfit_does_not_layer_jacket_over_lehenga(self):
+    def test_make_outfit_allows_outerwear_over_lehenga_with_context_warning(self):
         from inference.outfit_generator import (
             _enrich_core_combo,
             _is_valid_combo,
+            score_combo_rules,
         )
 
         lehenga = WardrobeItem(
@@ -1290,7 +1294,7 @@ class OccasionLearningTests(unittest.TestCase):
             3, "Outerwear", "Black jacket", _vec(2), "#111111",
             formality=1, style_name="formal",
         )
-        self.assertFalse(
+        self.assertTrue(
             _is_valid_combo(
                 (lehenga, blouse, jacket),
                 require_complete=True,
@@ -1301,7 +1305,14 @@ class OccasionLearningTests(unittest.TestCase):
             {"outerwear": [jacket]},
             need_variations=True,
         )
-        self.assertTrue(all(jacket not in combo for combo in enriched))
+        layered = [combo for combo in enriched if jacket in combo]
+        self.assertTrue(layered)
+        self.assertTrue(
+            any(
+                "outer layer and main outfit" in reason
+                for reason in score_combo_rules(layered[0])[1]
+            )
+        )
 
     def test_item_level_dislike_lowers_each_recommendation_using_that_item(self):
         wardrobe = [

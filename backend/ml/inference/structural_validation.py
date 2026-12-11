@@ -1,5 +1,7 @@
 from typing import Sequence
 
+from inference.fashion_compatibility import assess_fashion_compatibility
+
 
 CORE_CATEGORIES = frozenset({"tops", "bottoms", "all-body", "outerwear"})
 
@@ -151,21 +153,6 @@ def validate_outfit_structure(
             f"remove the extra top piece ({top_names})."
         )
 
-    ethnic_ensemble_names = {
-        "lehenga", "saree", "shalwar kameez", "gown", "sherwani",
-        "traditional wear",
-    }
-    has_ethnic_ensemble = bool(
-        names_of(all_body_indices) & ethnic_ensemble_names
-        or any(_normalize_name(name) in ethnic_ensemble_names for name in category_names)
-    )
-    if has_ethnic_ensemble and outerwear_indices:
-        outerwear_names = _format_labels(outerwear_indices, category_names, item_labels)
-        issues.append(
-            "A jacket or outer layer cannot be added over this ethnic ensemble "
-            f"({outerwear_names}). Choose compatible footwear or a scarf instead."
-        )
-
     if "lehenga" in { _normalize_name(name) for name in category_names } and top_indices:
         for index in top_indices:
             explicit_label = " ".join(filter(None, (
@@ -222,6 +209,16 @@ def validate_outfit_structure(
             f"{body_names} is a full-body garment and already covers the bottom; "
             f"remove the extra bottom piece ({bottom_names})."
         )
+
+    fashion = assess_fashion_compatibility(
+        category_names,
+        resolved_categories,
+        item_labels=item_labels,
+        item_styles=item_styles,
+        model_labels=model_labels,
+    )
+    issues.extend(issue for issue in fashion.hard_issues if issue not in issues)
+    warnings.extend(note for note in fashion.notes if note not in warnings)
 
     core_count = (
         len(top_indices)
