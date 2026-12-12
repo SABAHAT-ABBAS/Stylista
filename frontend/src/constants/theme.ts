@@ -7,20 +7,39 @@ import '@/global.css';
 
 import { Platform } from 'react-native';
 
+export const StylistaColors = {
+  butterYellow: '#F3EEC8',
+  coffeeBean: '#473835',
+  sageGreen: '#A3B18A',
+  background: '#FBF9EC',
+  surface: '#FFFEF7',
+  surfaceSoft: '#F7F4DF',
+  textSecondary: '#70665D',
+  border: '#DED7B7',
+  error: '#A34343',
+  errorBackground: '#F6E8E6',
+  errorBorder: '#E4CFCC',
+  success: '#54735A',
+  successBackground: '#EAF0E8',
+  warning: '#805F20',
+  warningBackground: '#F5EFD7',
+  overlay: 'rgba(71, 56, 53, 0.48)',
+} as const;
+
 export const Colors = {
   light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
+    text: StylistaColors.coffeeBean,
+    background: StylistaColors.background,
+    backgroundElement: StylistaColors.surface,
+    backgroundSelected: StylistaColors.butterYellow,
+    textSecondary: StylistaColors.textSecondary,
   },
   dark: {
-    text: '#ffffff',
-    background: '#000000',
-    backgroundElement: '#212225',
-    backgroundSelected: '#2E3135',
-    textSecondary: '#B0B4BA',
+    text: StylistaColors.coffeeBean,
+    background: StylistaColors.background,
+    backgroundElement: StylistaColors.surface,
+    backgroundSelected: StylistaColors.butterYellow,
+    textSecondary: StylistaColors.textSecondary,
   },
 } as const;
 

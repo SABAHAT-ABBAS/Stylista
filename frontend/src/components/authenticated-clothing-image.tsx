@@ -205,7 +205,7 @@ export function AuthenticatedClothingImage({
           style={styles.image}
         />
       ) : hasImage && loading ? (
-        <ActivityIndicator color={authPalette.rose} />
+        <ActivityIndicator color={authPalette.coffee} />
       ) : (
         <Text style={styles.fallback}>{error || 'No image'}</Text>
       )}
@@ -221,7 +221,7 @@ export function AuthenticatedClothingImage({
 const styles = StyleSheet.create({
   frame: {
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: authPalette.white,
     borderRadius: 12,
     justifyContent: 'center',
     overflow: 'hidden',

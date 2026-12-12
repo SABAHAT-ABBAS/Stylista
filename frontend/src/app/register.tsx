@@ -93,7 +93,7 @@ export default function RegisterScreen() {
       <AuthHeading
         eyebrow="A WARDROBE THAT GETS YOU"
         title="Create account"
-        description="Start building a more personal relationship with your wardrobe."
+        eyebrowSize={16}
       />
 
       <AuthField

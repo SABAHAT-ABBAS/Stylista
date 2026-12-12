@@ -173,7 +173,7 @@ export default function ClothingDetailScreen() {
 
         {loading ? (
           <View style={styles.status}>
-            <ActivityIndicator color={authPalette.rose} size="large" />
+            <ActivityIndicator color={authPalette.coffee} size="large" />
             <Text style={styles.mutedText}>Loading clothing details...</Text>
           </View>
         ) : error && !item ? (
@@ -192,7 +192,7 @@ export default function ClothingDetailScreen() {
             <View style={styles.photoFrame}>
               {imageLoading ? (
                 <ActivityIndicator
-                  color={authPalette.rose}
+                  color={authPalette.coffee}
                   style={styles.imageLoading}
                 />
               ) : null}
@@ -261,7 +261,7 @@ function DetailRow({ label, value }: { label: string; value: string | null }) {
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#FAF7F2',
+    backgroundColor: authPalette.background,
     flex: 1,
   },
   content: {
@@ -304,7 +304,7 @@ const styles = StyleSheet.create({
   },
   photoFrame: {
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: authPalette.white,
     borderColor: authPalette.border,
     borderRadius: 18,
     borderWidth: 1,
@@ -328,7 +328,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   detailsCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: authPalette.white,
     borderColor: authPalette.border,
     borderRadius: 18,
     borderWidth: 1,
@@ -336,7 +336,7 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   eyebrow: {
-    color: authPalette.rose,
+    color: authPalette.coffee,
     fontSize: 10,
     letterSpacing: 1.5,
     textTransform: 'uppercase',
@@ -375,7 +375,7 @@ const styles = StyleSheet.create({
     minHeight: 50,
   },
   primaryText: {
-    color: '#FFFFFF',
+    color: authPalette.white,
     fontSize: 11,
     fontWeight: '600',
     letterSpacing: 1.2,
@@ -401,7 +401,7 @@ const styles = StyleSheet.create({
     minHeight: 44,
   },
   deleteText: {
-    color: '#9B514D',
+    color: authPalette.error,
     fontSize: 10,
     fontWeight: '600',
     letterSpacing: 1.1,

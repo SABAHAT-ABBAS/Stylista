@@ -1,9 +1,9 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider, router } from 'expo-router';
+import { DefaultTheme, Stack, ThemeProvider, router } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
 import { useEffect, useState } from 'react';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
+import { StylistaColors } from '@/constants/theme';
 import { ApiError, getCurrentUser, loginUser } from '@/lib/api';
 import {
   clearAuthToken,
@@ -14,9 +14,20 @@ import {
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
-export default function RootLayout() {
-  const colorScheme = useColorScheme();
+const stylistaNavigationTheme = {
+  ...DefaultTheme,
+  colors: {
+    ...DefaultTheme.colors,
+    primary: StylistaColors.coffeeBean,
+    background: StylistaColors.background,
+    card: StylistaColors.surface,
+    text: StylistaColors.coffeeBean,
+    border: StylistaColors.border,
+    notification: StylistaColors.sageGreen,
+  },
+};
 
+export default function RootLayout() {
   const [sessionChecked, setSessionChecked] = useState(false);
   const [hasValidSession, setHasValidSession] = useState(false);
 
@@ -87,7 +98,7 @@ export default function RootLayout() {
   }
 
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+    <ThemeProvider value={stylistaNavigationTheme}>
       <AnimatedSplashOverlay />
       <Stack screenOptions={{ headerShown: false }} />
     </ThemeProvider>

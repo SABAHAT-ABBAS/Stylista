@@ -245,9 +245,8 @@ export default function MyOutfitsScreen() {
             <Text style={styles.backText}>BACK</Text>
           </Pressable>
         </View>
-        <Text style={styles.eyebrow}>YOUR PERSONAL STYLE SPACE</Text>
         <Text style={styles.title}>My Outfits</Text>
-        <Text style={styles.subtitle}>Looks you have put together.</Text>
+        <Text style={styles.subtitle}>— Looks you have put together</Text>
         <Pressable
           accessibilityLabel="Create an outfit from your wardrobe"
           accessibilityRole="button"
@@ -337,7 +336,7 @@ export default function MyOutfitsScreen() {
 
         {loading ? (
           <View style={styles.stateCard}>
-            <ActivityIndicator color={authPalette.rose} size="large" />
+            <ActivityIndicator color={authPalette.coffee} size="large" />
             <Text style={styles.mutedText}>Loading your outfits...</Text>
           </View>
         ) : outfits.length === 0 ? (
@@ -360,10 +359,11 @@ export default function MyOutfitsScreen() {
               <View key={outfit.OutfitId} style={styles.outfitCard}>
                 {token ? (
                   <OutfitFlatLay
+                    boardOnly
                     compact
-                      items={outfit.Items}
-                      token={token}
-                    />
+                    items={outfit.Items}
+                    token={token}
+                  />
                   ) : null}
                   <View style={styles.outfitInfo}>
                     <View style={styles.outfitTitleRow}>
@@ -413,7 +413,7 @@ export default function MyOutfitsScreen() {
                     style={styles.heartButton}
                   >
                     {favoriteSavingIds.has(outfit.OutfitId) ? (
-                      <ActivityIndicator color={authPalette.rose} />
+                      <ActivityIndicator color={authPalette.coffee} />
                     ) : (
                       <Text
                         style={[
@@ -545,7 +545,7 @@ export default function MyOutfitsScreen() {
                 style={styles.deleteButton}
               >
                 {deleting ? (
-                  <ActivityIndicator color="#FFFFFF" />
+                  <ActivityIndicator color={authPalette.white} />
                 ) : (
                   <Text style={styles.deleteButtonText}>DELETE OUTFIT</Text>
                 )}
@@ -583,7 +583,7 @@ function FilterChip({
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#FAF7F2',
+    backgroundColor: authPalette.background,
     flex: 1,
   },
   content: {
@@ -618,7 +618,7 @@ const styles = StyleSheet.create({
   createButton: {
     alignItems: 'center',
     alignSelf: 'center',
-    backgroundColor: '#946A6B',
+    backgroundColor: authPalette.coffee,
     borderRadius: 18,
     flexDirection: 'row',
     gap: 14,
@@ -632,14 +632,14 @@ const styles = StyleSheet.create({
   },
   createIconWrap: {
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    backgroundColor: 'rgba(255, 254, 247, 0.16)',
     borderRadius: 14,
     height: 48,
     justifyContent: 'center',
     width: 48,
   },
   createIcon: {
-    color: '#FFFFFF',
+    color: authPalette.white,
     fontSize: 28,
     fontWeight: '300',
     lineHeight: 32,
@@ -648,24 +648,19 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   createHint: {
-    color: 'rgba(255, 255, 255, 0.84)',
+    color: 'rgba(255, 254, 247, 0.84)',
     fontSize: 11,
     marginTop: 4,
   },
   createArrow: {
-    color: '#FFFFFF',
+    color: authPalette.white,
     fontSize: 28,
     fontWeight: '300',
   },
   createText: {
-    color: '#FFFFFF',
+    color: authPalette.white,
     fontSize: 16,
     fontWeight: '600',
-  },
-  eyebrow: {
-    color: authPalette.rose,
-    fontSize: 9,
-    letterSpacing: 1.8,
   },
   title: {
     color: authPalette.charcoal,
@@ -674,12 +669,13 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   subtitle: {
-    color: authPalette.muted,
-    fontSize: 13,
+    color: authPalette.sage,
+    fontSize: 18,
+    fontWeight: '600',
     marginTop: 5,
   },
   filterCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: authPalette.white,
     borderColor: authPalette.border,
     borderRadius: 15,
     borderWidth: 1,
@@ -687,7 +683,7 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   searchInput: {
-    backgroundColor: '#FAF7F2',
+    backgroundColor: authPalette.background,
     borderColor: authPalette.border,
     borderRadius: 10,
     borderWidth: 1,
@@ -701,7 +697,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   chip: {
-    backgroundColor: '#FAF7F2',
+    backgroundColor: authPalette.background,
     borderColor: authPalette.border,
     borderRadius: 16,
     borderWidth: 1,
@@ -717,7 +713,7 @@ const styles = StyleSheet.create({
     fontSize: 10,
   },
   chipTextSelected: {
-    color: '#FFFFFF',
+    color: authPalette.white,
   },
   filterActions: {
     alignItems: 'center',
@@ -726,7 +722,7 @@ const styles = StyleSheet.create({
   },
   sortButton: {
     alignItems: 'center',
-    backgroundColor: '#FAF7F2',
+    backgroundColor: authPalette.background,
     borderColor: authPalette.border,
     borderRadius: 10,
     borderWidth: 1,
@@ -744,7 +740,7 @@ const styles = StyleSheet.create({
   },
   stateCard: {
     alignItems: 'center',
-    backgroundColor: '#F0E8DF',
+    backgroundColor: authPalette.softSurface,
     borderRadius: 16,
     gap: 11,
     marginTop: 20,
@@ -781,7 +777,7 @@ const styles = StyleSheet.create({
     marginTop: 15,
   },
   outfitCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: authPalette.white,
     borderColor: authPalette.border,
     borderRadius: 17,
     borderWidth: 1,
@@ -823,7 +819,7 @@ const styles = StyleSheet.create({
     fontSize: 10,
   },
   occasion: {
-    color: authPalette.rose,
+    color: authPalette.coffee,
     fontSize: 11,
     marginTop: 4,
   },
@@ -853,7 +849,7 @@ const styles = StyleSheet.create({
     fontSize: 21,
   },
   heartActive: {
-    color: authPalette.rose,
+    color: authPalette.coffee,
   },
   smallAction: {
     borderColor: authPalette.border,
@@ -869,7 +865,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.7,
   },
   deleteText: {
-    color: '#9B514D',
+    color: authPalette.error,
     fontSize: 9,
     fontWeight: '600',
     letterSpacing: 0.7,
@@ -878,7 +874,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   sortMenu: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: authPalette.white,
     borderColor: authPalette.border,
     borderRadius: 13,
     borderWidth: 1,
@@ -899,30 +895,30 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
   },
   sortOptionSelected: {
-    backgroundColor: '#FAF7F2',
+    backgroundColor: authPalette.background,
   },
   sortOptionText: {
     color: authPalette.charcoal,
     fontSize: 12,
   },
   sortOptionTextSelected: {
-    color: authPalette.rose,
+    color: authPalette.coffee,
     fontWeight: '600',
   },
   checkmark: {
-    color: authPalette.rose,
+    color: authPalette.coffee,
     fontSize: 16,
     fontWeight: '600',
   },
   confirmOverlay: {
     alignItems: 'center',
-    backgroundColor: 'rgba(41, 39, 37, 0.45)',
+    backgroundColor: 'rgba(71, 56, 53, 0.45)',
     flex: 1,
     justifyContent: 'center',
     padding: 22,
   },
   confirmCard: {
-    backgroundColor: '#FAF7F2',
+    backgroundColor: authPalette.background,
     borderColor: authPalette.border,
     borderRadius: 17,
     borderWidth: 1,
@@ -962,14 +958,14 @@ const styles = StyleSheet.create({
   },
   deleteButton: {
     alignItems: 'center',
-    backgroundColor: '#9B514D',
+    backgroundColor: authPalette.error,
     borderRadius: 8,
     justifyContent: 'center',
     minHeight: 42,
     paddingHorizontal: 13,
   },
   deleteButtonText: {
-    color: '#FFFFFF',
+    color: authPalette.white,
     fontSize: 9,
     fontWeight: '600',
   },

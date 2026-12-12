@@ -13,15 +13,26 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { StylistaColors } from '@/constants/theme';
+
 const palette = {
-  background: '#FAF7F2',
-  charcoal: '#292725',
-  muted: '#827B74',
-  rose: '#B78383',
-  border: '#E8DED4',
-  white: '#FFFFFF',
-  error: '#A34343',
-  success: '#54735A',
+  background: StylistaColors.background,
+  charcoal: StylistaColors.coffeeBean,
+  coffee: StylistaColors.coffeeBean,
+  muted: StylistaColors.textSecondary,
+  butter: StylistaColors.butterYellow,
+  sage: StylistaColors.sageGreen,
+  border: StylistaColors.border,
+  white: StylistaColors.surface,
+  softSurface: StylistaColors.surfaceSoft,
+  error: StylistaColors.error,
+  errorBackground: StylistaColors.errorBackground,
+  errorBorder: StylistaColors.errorBorder,
+  success: StylistaColors.success,
+  successBackground: StylistaColors.successBackground,
+  warning: StylistaColors.warning,
+  warningBackground: StylistaColors.warningBackground,
+  overlay: StylistaColors.overlay,
 };
 
 export function AuthScreen({ children }: { children: ReactNode }) {
@@ -46,17 +57,24 @@ export function AuthHeading({
   eyebrow,
   title,
   description,
+  eyebrowSize = 20,
 }: {
   eyebrow: string;
   title: string;
-  description: string;
+  description?: string;
+  eyebrowSize?: number;
 }) {
   return (
     <View style={styles.heading}>
       <Text style={styles.logo}>stylista.</Text>
-      <Text style={styles.eyebrow}>{eyebrow}</Text>
+      <View style={styles.eyebrowRow}>
+        <View style={styles.sageAccent} />
+        <Text style={[styles.eyebrow, { fontSize: eyebrowSize }]}>{eyebrow}</Text>
+      </View>
       <Text style={styles.title}>{title}</Text>
-      <Text style={styles.description}>{description}</Text>
+      {description ? (
+        <Text style={styles.description}>{description}</Text>
+      ) : null}
     </View>
   );
 }
@@ -180,13 +198,25 @@ const styles = StyleSheet.create({
     fontSize: 30,
     fontWeight: '600',
     letterSpacing: -1.5,
-    marginBottom: 32,
+    marginBottom: 20,
   },
   eyebrow: {
-    color: palette.rose,
-    fontSize: 10,
-    letterSpacing: 2,
+    color: palette.sage,
+    fontSize: 20,
+    fontWeight: '600',
+    letterSpacing: 1.6,
+  },
+  eyebrowRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
     marginBottom: 12,
+  },
+  sageAccent: {
+    backgroundColor: palette.sage,
+    borderRadius: 2,
+    height: 3,
+    marginRight: 10,
+    width: 22,
   },
   title: {
     color: palette.charcoal,
@@ -252,11 +282,11 @@ visibilityText: {
     padding: 12,
   },
   errorMessage: {
-    backgroundColor: '#F6E8E6',
+    backgroundColor: palette.errorBackground,
     color: palette.error,
   },
   successMessage: {
-    backgroundColor: '#EAF0E8',
+    backgroundColor: palette.successBackground,
     color: palette.success,
   },
   button: {

@@ -11,6 +11,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 
+import { authPalette } from '@/components/auth-ui';
+
 export default function WelcomeScreen() {
   return (
     <SafeAreaView style={styles.container}>
@@ -29,12 +31,6 @@ export default function WelcomeScreen() {
         <Text style={styles.heading}>
           Your wardrobe,{'\n'}
           <Text style={styles.italic}>your world.</Text>
-        </Text>
-
-        <Text style={styles.description}>
-          A little inspiration, a little creativity,
-          and endless possibilities with the clothes
-          you already own.
         </Text>
 
         <View style={styles.visual}>
@@ -73,7 +69,7 @@ export default function WelcomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FAF7F2',
+    backgroundColor: authPalette.background,
     paddingHorizontal: 28,
   },
   topSection: {
@@ -82,13 +78,13 @@ const styles = StyleSheet.create({
   logo: {
     fontSize: 32,
     fontWeight: '600',
-    color: '#292725',
+    color: authPalette.charcoal,
     letterSpacing: -1.5,
   },
   tagline: {
-    fontSize: 9,
+    fontSize: 13,
     letterSpacing: 3,
-    color: '#A18B82',
+    color: authPalette.sage,
     marginTop: 5,
   },
   heroSection: {
@@ -96,44 +92,38 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   eyebrow: {
-    fontSize: 10,
+    fontSize: 12,
     letterSpacing: 2,
-    color: '#B17F80',
+    color: authPalette.coffee,
     marginBottom: 18,
   },
   heading: {
     fontSize: 46,
     lineHeight: 55,
-    fontWeight: '400',
-    color: '#292725',
+    fontWeight: '600',
+    color: authPalette.coffee,
   },
   italic: {
-    color: '#B78383',
+    color: authPalette.coffee,
     fontStyle: 'italic',
-  },
-  description: {
-    fontSize: 14,
-    lineHeight: 24,
-    color: '#827B74',
-    marginTop: 20,
-    maxWidth: 290,
+    fontWeight: '600',
   },
   visual: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    backgroundColor: '#F0E8DF',
+    backgroundColor: authPalette.butter,
     padding: 22,
     borderRadius: 20,
-    marginTop: 35,
+    marginTop: 30,
   },
   visualEmoji: {
     fontSize: 35,
   },
   bottomSection: {
-    paddingBottom: 25,
+    paddingBottom: 35,
   },
   button: {
-    backgroundColor: '#292725',
+    backgroundColor: authPalette.charcoal,
     paddingVertical: 19,
     paddingHorizontal: 22,
     borderRadius: 8,
@@ -142,7 +132,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   buttonText: {
-    color: '#FFFFFF',
+    color: authPalette.white,
     fontSize: 12,
     letterSpacing: 2,
     fontWeight: '600',
@@ -152,18 +142,18 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
   },
   loginText: {
-    color: '#827B74',
+    color: authPalette.muted,
     fontSize: 13,
   },
   arrow: {
-    color: '#FFFFFF',
+    color: authPalette.white,
     fontSize: 22,
   },
   footer: {
     textAlign: 'center',
-    fontSize: 9,
+    fontSize: 12,
     letterSpacing: 2,
-    color: '#A18B82',
+    color: authPalette.muted,
     marginTop: 22,
   },
 });

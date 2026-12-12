@@ -218,8 +218,8 @@ export function DummyOutfitComposition({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: '#FFFFFF',
-    borderColor: '#E8DED4',
+    backgroundColor: authPalette.white,
+    borderColor: authPalette.border,
     borderRadius: 18,
     borderWidth: 1,
     gap: 14,
@@ -231,7 +231,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   kicker: {
-    color: authPalette.rose,
+    color: authPalette.coffee,
     fontSize: 9,
     fontWeight: '700',
     letterSpacing: 0.9,
@@ -243,7 +243,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   count: {
-    backgroundColor: '#F6EFE8',
+    backgroundColor: authPalette.softSurface,
     borderRadius: 20,
     color: authPalette.charcoal,
     fontSize: 11,
@@ -259,8 +259,8 @@ const styles = StyleSheet.create({
   },
   canvas: {
     alignSelf: 'center',
-    backgroundColor: '#F0E8DE',
-    borderColor: '#E4D9CD',
+    backgroundColor: authPalette.softSurface,
+    borderColor: authPalette.border,
     borderRadius: 16,
     borderWidth: 1,
     overflow: 'hidden',
@@ -312,8 +312,8 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   overflowTile: {
-    backgroundColor: '#FFFCF8',
-    borderColor: '#D8C9B9',
+    backgroundColor: authPalette.softSurface,
+    borderColor: authPalette.border,
     borderRadius: 12,
     borderWidth: 1,
     padding: 8,
@@ -344,7 +344,7 @@ const styles = StyleSheet.create({
   },
   emptyState: {
     alignItems: 'center',
-    backgroundColor: '#F8F3ED',
+    backgroundColor: authPalette.softSurface,
     borderRadius: 14,
     padding: 30,
   },
@@ -353,7 +353,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   disclosure: {
-    backgroundColor: '#F8F3ED',
+    backgroundColor: authPalette.softSurface,
     borderRadius: 12,
     gap: 6,
     padding: 12,
@@ -369,7 +369,7 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
   itemList: {
-    borderTopColor: '#F0E8DF',
+    borderTopColor: authPalette.border,
     borderTopWidth: 1,
     gap: 8,
     paddingTop: 12,

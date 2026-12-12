@@ -84,7 +84,6 @@ export default function LoginScreen() {
       <AuthHeading
         eyebrow="WELCOME BACK"
         title="Log in"
-        description="Your personal style is right where you left it."
       />
 
       <AuthField

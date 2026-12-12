@@ -61,10 +61,7 @@ class RecommendationResponse(BaseModel):
     skipped_item_ids: list[int]
     occasion: str | None = None
     note: str = (
-        "Built from Stylista outfit templates (desi, western, fusion), ranked by "
-        "colour/pattern/formality rules and the compatibility model, plus occasion "
-        "and your feedback. "
-        "Model values are estimates, not a guaranteed style percentage."
+        "Stylista pairs your pieces by style and occasion. Match scores are estimates."
     )
 
 

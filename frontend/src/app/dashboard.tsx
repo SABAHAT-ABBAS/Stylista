@@ -109,7 +109,7 @@ export default function DashboardScreen() {
 
         {loading ? (
           <View style={styles.loading}>
-            <ActivityIndicator color={authPalette.rose} size="large" />
+            <ActivityIndicator color={authPalette.coffee} size="large" />
             <Text style={styles.loadingText}>Checking your session...</Text>
           </View>
         ) : (
@@ -170,7 +170,7 @@ export default function DashboardScreen() {
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#FAF7F2',
+    backgroundColor: authPalette.background,
     flex: 1,
   },
   content: {
@@ -194,7 +194,7 @@ const styles = StyleSheet.create({
     width: 42,
   },
   eyebrow: {
-    color: authPalette.rose,
+    color: authPalette.coffee,
     fontSize: 10,
     letterSpacing: 2,
     marginBottom: 14,
@@ -243,7 +243,7 @@ const styles = StyleSheet.create({
     marginTop: 38,
   },
   logoutText: {
-    color: '#FFFFFF',
+    color: authPalette.white,
     fontSize: 12,
     fontWeight: '600',
     letterSpacing: 2,

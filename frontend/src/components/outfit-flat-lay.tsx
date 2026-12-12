@@ -1,6 +1,14 @@
 import { File, Paths } from 'expo-file-system';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
 import { AuthenticatedClothingImage } from '@/components/authenticated-clothing-image';
 import { DummyOutfitComposition } from '@/components/dummy-outfit-composition';
@@ -48,6 +56,7 @@ export function OutfitFlatLay({
   compact = false,
   previewFrame = false,
   enableVariations = false,
+  boardOnly = false,
   sizeAdjustments = {},
 }: {
   items: ClothingItem[];
@@ -55,6 +64,7 @@ export function OutfitFlatLay({
   compact?: boolean;
   previewFrame?: boolean;
   enableVariations?: boolean;
+  boardOnly?: boolean;
   sizeAdjustments?: Record<number, number>;
 }) {
   const [boardUri, setBoardUri] = useState<string | null>(null);
@@ -71,6 +81,9 @@ export function OutfitFlatLay({
     .join(',');
 
   const variationOptions = availableStyledLookVariations(items);
+  const viewOptions: PreviewMode[] = boardOnly
+    ? ['board']
+    : ['board', 'mannequin'];
   const variation = variationOptions.includes(selectedVariation)
     ? selectedVariation
     : 'editorial';
@@ -127,7 +140,7 @@ export function OutfitFlatLay({
         <View style={styles.canvasHeader}>
           <Text style={styles.heading}>Your Styled Look</Text>
           <View style={styles.viewToggle}>
-            {(['board', 'mannequin'] as const).map((option) => (
+            {viewOptions.map((option) => (
               <Pressable
                 accessibilityRole="button"
                 accessibilityState={{ selected: view === option }}
@@ -158,7 +171,6 @@ export function OutfitFlatLay({
               style={[
                 styles.stage,
                 previewFrame && styles.stagePreviewFrame,
-                enableVariations && variationOptions.length > 1 && styles.stageWithVariations,
               ]}
             >
               {boardReady && boardUri ? (
@@ -239,10 +251,18 @@ export function OutfitFlatLay({
                 </View>
               ) : null}
             </View>
-            {enableVariations && variationOptions.length > 1 ? (
-              <View accessibilityLabel="Choose a styling variation" style={styles.variationSelector}>
-                <Text style={styles.variationHeading}>STYLE</Text>
-                {variationOptions.map((option, index) => (
+          </View>
+          {enableVariations && variationOptions.length > 1 ? (
+            <ScrollView
+              accessibilityLabel="Choose a styling variation"
+              contentContainerStyle={styles.variationSelector}
+              horizontal
+              nestedScrollEnabled
+              showsHorizontalScrollIndicator
+              style={styles.variationScroll}
+            >
+              <Text style={styles.variationHeading}>STYLE</Text>
+              {variationOptions.map((option, index) => (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityState={{ selected: option === variation }}
@@ -270,10 +290,9 @@ export function OutfitFlatLay({
                       {VARIATION_LABELS[option]}
                     </Text>
                   </Pressable>
-                ))}
-              </View>
-            ) : null}
-          </View>
+              ))}
+            </ScrollView>
+          ) : null}
           {!previewFrame && !boardLoading && (boardFailed || !compact) ? (
             <View style={styles.captionContainer}>
               <Text style={[styles.caption, compact && styles.compactCaption]}>
@@ -312,7 +331,9 @@ export function OutfitFlatLay({
 
 const styles = StyleSheet.create({
   canvas: {
-    backgroundColor: '#F0E8DF',
+    backgroundColor: authPalette.butter,
+    borderColor: authPalette.sage,
+    borderWidth: 1.5,
     borderRadius: 22,
     minHeight: 220,
     overflow: 'hidden',
@@ -343,7 +364,7 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   viewToggle: {
-    backgroundColor: 'rgba(255,255,255,0.7)',
+    backgroundColor: 'rgba(255,254,247,0.7)',
     borderRadius: 14,
     flexDirection: 'row',
     flexShrink: 0,
@@ -363,7 +384,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   viewChipTextActive: {
-    color: '#FFFFFF',
+    color: authPalette.white,
   },
   heading: {
     color: authPalette.charcoal,
@@ -420,7 +441,7 @@ const styles = StyleSheet.create({
   },
   loadingCard: {
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: 'rgba(255,254,247,0.92)',
     borderRadius: 16,
     gap: 8,
     paddingHorizontal: 18,
@@ -439,29 +460,35 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   variationSelector: {
-    gap: 5,
-    justifyContent: 'center',
-    width: 84,
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 6,
+    paddingHorizontal: 2,
   },
   variationHeading: {
     color: authPalette.muted,
     fontSize: 9,
     fontWeight: '700',
     letterSpacing: 0.8,
-    marginBottom: 2,
-    textAlign: 'center',
+    marginRight: 2,
   },
   variationOption: {
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.72)',
-    borderColor: '#DED2C7',
+    backgroundColor: 'rgba(255,254,247,0.72)',
+    borderColor: authPalette.border,
     borderRadius: 12,
     borderWidth: 1,
-    gap: 3,
+    flexDirection: 'row',
+    gap: 6,
     justifyContent: 'center',
-    minHeight: 45,
-    paddingHorizontal: 3,
-    paddingVertical: 5,
+    minHeight: 38,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  variationScroll: {
+    flexGrow: 0,
+    marginTop: 8,
+    maxHeight: 46,
   },
   variationOptionActive: {
     backgroundColor: authPalette.charcoal,
@@ -479,7 +506,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   variationTextActive: {
-    color: '#FFFFFF',
+    color: authPalette.white,
   },
   formView: {
     gap: 8,
@@ -492,7 +519,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   secondaryButton: {
-    backgroundColor: 'rgba(42,38,34,0.08)',
+    backgroundColor: 'rgba(71,56,53,0.08)',
     borderRadius: 12,
     paddingHorizontal: 16,
     paddingVertical: 10,
@@ -503,7 +530,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   boardImage: {
-    backgroundColor: '#F6F2EC',
+    backgroundColor: authPalette.softSurface,
     borderRadius: 18,
     width: '100%',
   },
@@ -514,7 +541,7 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   localBoard: {
-    backgroundColor: '#F6F2EC',
+    backgroundColor: authPalette.softSurface,
     borderRadius: 18,
     overflow: 'hidden',
     position: 'relative',

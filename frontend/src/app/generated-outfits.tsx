@@ -428,11 +428,9 @@ export default function GeneratedOutfitsScreen() {
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
         >
-          <Text style={styles.eyebrow}>PERSONAL AI STYLIST</Text>
           <Text style={styles.title}>Complete Outfit Ideas</Text>
           <Text style={styles.subtitle}>
-            Styled from your own wardrobe using your selected{' '}
-            {requestedIds.length === 1 ? 'piece' : `${requestedIds.length} pieces`}.
+            — Fresh Fits, Styled for you.
           </Text>
 
           {selectedItems.length > 0 ? (
@@ -488,7 +486,7 @@ export default function GeneratedOutfitsScreen() {
 
           {loading ? (
             <View style={styles.stateCard}>
-              <ActivityIndicator color={palette.rose} size="large" />
+              <ActivityIndicator color={palette.coffee} size="large" />
               <Text style={styles.stateTitle}>Styling complete outfits…</Text>
               <Text style={styles.stateHint}>
                 Evaluating combinations from your wardrobe with the Stylista compatibility model.
@@ -566,10 +564,10 @@ export default function GeneratedOutfitsScreen() {
                   const selectedSet = new Set(outfit.selected_item_ids);
                   const compatPercent = Math.round(outfit.compatibility_score * 100);
                   const matchIsCurrent = visibleItemIds.length === outfit.item_ids.length;
-                  const modelScoreText =
+                  const compatibilityEstimatePercent =
                     outfitItems.length >= 2 && matchIsCurrent
-                      ? outfit.model_probability.toFixed(2)
-                      : '—';
+                      ? Math.round(outfit.model_probability * 100)
+                      : null;
 
                   return (
                     <View
@@ -604,7 +602,12 @@ export default function GeneratedOutfitsScreen() {
                       </View>
 
                       {token && outfitItems.length > 0 ? (
-                        <OutfitFlatLay compact items={outfitItems} token={token} />
+                        <OutfitFlatLay
+                          boardOnly
+                          compact
+                          items={outfitItems}
+                          token={token}
+                        />
                       ) : null}
                       {outfitItems.length === 0 ? (
                         <Text style={styles.emptyPiecesText}>
@@ -666,18 +669,11 @@ export default function GeneratedOutfitsScreen() {
                         })}
                       </View>
 
-                      {outfit.reasons.length > 0 ? (
+                      {compatibilityEstimatePercent !== null ? (
                         <View style={styles.reasonsBox}>
-                          {outfit.reasons.map((reason, rIndex) => (
-                            <Text key={`${rIndex}-${reason}`} style={styles.reasonText}>
-                              • {reason}
-                            </Text>
-                          ))}
-                          {outfit.piece_count >= 2 && matchIsCurrent ? (
-                            <Text style={styles.modelNote}>
-                              Compatibility model estimate: {modelScoreText}
-                            </Text>
-                          ) : null}
+                          <Text style={styles.modelNote}>
+                            Compatibility estimate: {compatibilityEstimatePercent}%
+                          </Text>
                         </View>
                       ) : null}
 
@@ -736,7 +732,7 @@ export default function GeneratedOutfitsScreen() {
                           ]}
                         >
                           {card.saving ? (
-                            <ActivityIndicator color="#FFFFFF" size="small" />
+                            <ActivityIndicator color={palette.white} size="small" />
                           ) : (
                             <Text style={styles.saveChipText}>
                               {card.savedOutfitId !== null ? 'SAVED ✓' : 'SAVE OUTFIT'}
@@ -776,9 +772,12 @@ export default function GeneratedOutfitsScreen() {
                         </View>
 
                         <ScrollView
+                          directionalLockEnabled
                           horizontal
-                          showsHorizontalScrollIndicator={false}
+                          nestedScrollEnabled
+                          showsHorizontalScrollIndicator
                           contentContainerStyle={styles.quickPrompts}
+                          style={styles.quickPromptScroll}
                         >
                           {QUICK_EDIT_PROMPTS.map((prompt) => (
                             <Pressable
@@ -823,7 +822,7 @@ export default function GeneratedOutfitsScreen() {
                             ]}
                           >
                             {card.editing ? (
-                              <ActivityIndicator color="#FFFFFF" size="small" />
+                              <ActivityIndicator color={palette.white} size="small" />
                             ) : (
                               <Text style={styles.sendButtonText}>SEND</Text>
                             )}
@@ -832,7 +831,7 @@ export default function GeneratedOutfitsScreen() {
 
                         {card.editing ? (
                           <View style={styles.editingStatusRow}>
-                            <ActivityIndicator color={palette.rose} size="small" />
+                            <ActivityIndicator color={palette.coffee} size="small" />
                             <Text style={styles.editingStatusText}>
                               Stylista is updating Outfit {outfit.outfit_number}…
                             </Text>
@@ -874,7 +873,7 @@ export default function GeneratedOutfitsScreen() {
 
 const styles = StyleSheet.create({
   safeArea: {
-    backgroundColor: '#FAF7F2',
+    backgroundColor: palette.background,
     flex: 1,
   },
   flex: {
@@ -913,7 +912,7 @@ const styles = StyleSheet.create({
     paddingBottom: 60,
   },
   eyebrow: {
-    color: palette.rose,
+    color: palette.coffee,
     fontSize: 10,
     letterSpacing: 2,
   },
@@ -924,12 +923,12 @@ const styles = StyleSheet.create({
     letterSpacing: -0.6,
   },
   subtitle: {
-    color: palette.muted,
-    fontSize: 14,
-    lineHeight: 20,
+    color: '#75835F',
+    fontSize: 17,
+    lineHeight: 24,
   },
   selectedStripCard: {
-    backgroundColor: '#F0E8DF',
+    backgroundColor: palette.butter,
     borderRadius: 14,
     gap: 8,
     padding: 12,
@@ -946,7 +945,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   selectedChip: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: palette.white,
     borderColor: palette.border,
     borderRadius: 999,
     borderWidth: 1,
@@ -966,7 +965,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   chip: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: palette.white,
     borderColor: palette.border,
     borderRadius: 999,
     borderWidth: 1,
@@ -982,11 +981,11 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   chipTextActive: {
-    color: '#FFFFFF',
+    color: palette.white,
   },
   stateCard: {
     alignItems: 'center',
-    backgroundColor: '#F0E8DF',
+    backgroundColor: palette.softSurface,
     borderRadius: 18,
     gap: 12,
     padding: 26,
@@ -1010,15 +1009,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   missingBadge: {
-    backgroundColor: '#FFFFFF',
-    borderColor: palette.rose,
+    backgroundColor: palette.white,
+    borderColor: palette.coffee,
     borderRadius: 999,
     borderWidth: 1,
     paddingHorizontal: 10,
     paddingVertical: 4,
   },
   missingBadgeText: {
-    color: palette.rose,
+    color: palette.coffee,
     fontSize: 11,
     fontWeight: '600',
   },
@@ -1036,7 +1035,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   primaryButtonText: {
-    color: '#FFFFFF',
+    color: palette.white,
     fontSize: 11,
     fontWeight: '600',
     letterSpacing: 1.1,
@@ -1057,7 +1056,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1.1,
   },
   infoBanner: {
-    backgroundColor: '#F0E8DF',
+    backgroundColor: palette.butter,
     borderColor: palette.border,
     borderRadius: 12,
     borderWidth: 1,
@@ -1078,7 +1077,7 @@ const styles = StyleSheet.create({
     paddingRight: OUTFIT_CAROUSEL_PEEK * 2,
   },
   outfitCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: palette.white,
     borderColor: palette.border,
     borderRadius: 20,
     borderWidth: 1,
@@ -1105,15 +1104,15 @@ const styles = StyleSheet.create({
   },
   scoreBadge: {
     alignItems: 'center',
-    backgroundColor: '#FAF7F2',
-    borderColor: palette.rose,
+    backgroundColor: palette.background,
+    borderColor: palette.coffee,
     borderRadius: 12,
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 6,
   },
   scorePercent: {
-    color: palette.rose,
+    color: palette.coffee,
     fontSize: 16,
     fontWeight: '700',
   },
@@ -1133,7 +1132,7 @@ const styles = StyleSheet.create({
     width: 96,
   },
   pieceImageWrap: {
-    backgroundColor: '#FAF7F2',
+    backgroundColor: palette.background,
     borderColor: palette.border,
     borderRadius: 12,
     borderWidth: 1,
@@ -1148,7 +1147,7 @@ const styles = StyleSheet.create({
   },
   removePieceButton: {
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: palette.white,
     borderColor: palette.border,
     borderRadius: 14,
     borderWidth: 1,
@@ -1162,7 +1161,7 @@ const styles = StyleSheet.create({
     zIndex: 5,
   },
   removePieceText: {
-    color: palette.rose,
+    color: palette.coffee,
     fontSize: 20,
     fontWeight: '700',
     lineHeight: 22,
@@ -1184,7 +1183,7 @@ const styles = StyleSheet.create({
     backgroundColor: palette.charcoal,
   },
   sourceBadgeAdded: {
-    backgroundColor: 'rgba(255, 255, 255, 0.92)',
+    backgroundColor: 'rgba(255, 254, 247, 0.92)',
   },
   sourceBadgeText: {
     color: palette.charcoal,
@@ -1192,7 +1191,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   sourceBadgeTextSelected: {
-    color: '#FFFFFF',
+    color: palette.white,
   },
   pieceName: {
     color: palette.charcoal,
@@ -1204,7 +1203,7 @@ const styles = StyleSheet.create({
     fontSize: 10,
   },
   reasonsBox: {
-    backgroundColor: '#FAF7F2',
+    backgroundColor: palette.background,
     borderRadius: 12,
     gap: 4,
     padding: 10,
@@ -1226,7 +1225,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   actionChip: {
-    backgroundColor: '#FAF7F2',
+    backgroundColor: palette.background,
     borderColor: palette.border,
     borderRadius: 999,
     borderWidth: 1,
@@ -1243,11 +1242,11 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   actionChipTextActive: {
-    color: '#FFFFFF',
+    color: palette.white,
   },
   saveChip: {
     alignItems: 'center',
-    backgroundColor: palette.rose,
+    backgroundColor: palette.coffee,
     borderRadius: 999,
     justifyContent: 'center',
     minHeight: 34,
@@ -1258,13 +1257,13 @@ const styles = StyleSheet.create({
     backgroundColor: palette.charcoal,
   },
   saveChipText: {
-    color: '#FFFFFF',
+    color: palette.white,
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.7,
   },
   editorBox: {
-    backgroundColor: '#FAF7F2',
+    backgroundColor: palette.background,
     borderColor: palette.border,
     borderRadius: 14,
     borderWidth: 1,
@@ -1290,16 +1289,20 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   undoText: {
-    color: palette.rose,
+    color: palette.coffee,
     fontSize: 10,
     fontWeight: '700',
     letterSpacing: 0.8,
+  },
+  quickPromptScroll: {
+    flexGrow: 0,
+    width: '100%',
   },
   quickPrompts: {
     gap: 6,
   },
   quickPromptChip: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: palette.white,
     borderColor: palette.border,
     borderRadius: 999,
     borderWidth: 1,
@@ -1316,7 +1319,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   editorInput: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: palette.white,
     borderColor: palette.border,
     borderRadius: 12,
     borderWidth: 1,
@@ -1337,7 +1340,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
   },
   sendButtonText: {
-    color: '#FFFFFF',
+    color: palette.white,
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.8,
@@ -1360,13 +1363,13 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   editFeedbackSuccess: {
-    backgroundColor: '#EAF4EC',
+    backgroundColor: palette.successBackground,
   },
   editFeedbackInfo: {
-    backgroundColor: '#F0E8DF',
+    backgroundColor: palette.butter,
   },
   editFeedbackError: {
-    backgroundColor: '#FCECEB',
+    backgroundColor: palette.errorBackground,
   },
   editFeedbackText: {
     color: palette.charcoal,
@@ -1374,6 +1377,6 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
   editFeedbackErrorText: {
-    color: '#9B3A3A',
+    color: palette.error,
   },
 });

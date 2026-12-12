@@ -19,7 +19,7 @@ const NAVIGATION_ITEMS = [
   { label: 'My Wardrobe', path: '/wardrobe' },
   { label: 'My Outfits', path: '/outfits' },
   { label: 'Suggestions', path: '/suggestions' },
-  { label: 'Ask Stylista', path: '/stylist' },
+  { label: 'Inspiration', path: '/inspiration' },
 ] as const;
 
 export function AppNavigationDrawer() {
@@ -137,7 +137,7 @@ export function AppNavigationDrawer() {
               style={styles.logoutButton}
             >
               {loggingOut ? (
-                <ActivityIndicator color={authPalette.rose} />
+                <ActivityIndicator color={authPalette.coffee} />
               ) : (
                 <Text style={styles.logoutText}>LOG OUT</Text>
               )}
@@ -151,7 +151,7 @@ export function AppNavigationDrawer() {
 
 const styles = StyleSheet.create({
   overlay: {
-    backgroundColor: 'rgba(41, 39, 37, 0.35)',
+    backgroundColor: 'rgba(71, 56, 53, 0.35)',
     flex: 1,
     flexDirection: 'row',
   },
@@ -189,14 +189,14 @@ const styles = StyleSheet.create({
     letterSpacing: -1,
   },
   tagline: {
-    color: authPalette.muted,
-    fontSize: 8,
+    color: authPalette.sage,
+    fontSize: 10,
     letterSpacing: 1.2,
     marginTop: 5,
   },
   closeButton: {
     alignItems: 'center',
-    backgroundColor: '#F0E8DF',
+    backgroundColor: authPalette.butter,
     borderRadius: 18,
     height: 36,
     justifyContent: 'center',
@@ -220,14 +220,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
   },
   navigationItemSelected: {
-    backgroundColor: '#F0E8DF',
+    backgroundColor: authPalette.butter,
   },
   navigationText: {
     color: authPalette.charcoal,
     fontSize: 15,
   },
   navigationTextSelected: {
-    color: authPalette.rose,
+    color: authPalette.coffee,
     fontWeight: '600',
   },
   navigationArrow: {
@@ -235,13 +235,13 @@ const styles = StyleSheet.create({
     fontSize: 22,
   },
   error: {
-    color: '#A34343',
+    color: authPalette.error,
     fontSize: 12,
     marginBottom: 10,
   },
   logoutButton: {
     alignItems: 'center',
-    borderColor: authPalette.rose,
+    borderColor: authPalette.coffee,
     borderRadius: 10,
     borderWidth: 1,
     justifyContent: 'center',
@@ -249,7 +249,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   logoutText: {
-    color: authPalette.rose,
+    color: authPalette.coffee,
     fontSize: 11,
     fontWeight: '600',
     letterSpacing: 1.2,

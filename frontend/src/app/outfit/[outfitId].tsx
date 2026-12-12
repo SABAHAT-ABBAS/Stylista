@@ -167,7 +167,7 @@ export default function OutfitDetailsScreen() {
 
         {loading ? (
           <View style={styles.stateCard}>
-            <ActivityIndicator color={authPalette.rose} size="large" />
+            <ActivityIndicator color={authPalette.coffee} size="large" />
             <Text style={styles.mutedText}>Loading outfit...</Text>
           </View>
         ) : error && !outfit ? (
@@ -200,7 +200,7 @@ export default function OutfitDetailsScreen() {
             {error ? <AuthMessage message={error} /> : null}
 
             <View style={styles.previewSection}>
-              <OutfitFlatLay items={outfit.Items} token={token} />
+              <OutfitFlatLay boardOnly items={outfit.Items} token={token} />
             </View>
 
             {outfit.Description ? (
@@ -266,7 +266,7 @@ export default function OutfitDetailsScreen() {
                 style={styles.favoriteButton}
               >
                 {savingFavorite ? (
-                  <ActivityIndicator color={authPalette.rose} />
+                  <ActivityIndicator color={authPalette.coffee} />
                 ) : (
                   <Text
                     style={[
@@ -330,7 +330,7 @@ export default function OutfitDetailsScreen() {
                 style={styles.confirmDeleteButton}
               >
                 {deleting ? (
-                  <ActivityIndicator color="#FFFFFF" />
+                  <ActivityIndicator color={authPalette.white} />
                 ) : (
                   <Text style={styles.confirmDeleteText}>DELETE OUTFIT</Text>
                 )}
@@ -345,7 +345,7 @@ export default function OutfitDetailsScreen() {
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#FAF7F2',
+    backgroundColor: authPalette.background,
     flex: 1,
   },
   content: {
@@ -378,14 +378,14 @@ const styles = StyleSheet.create({
     letterSpacing: -1,
   },
   editButton: {
-    borderColor: authPalette.rose,
+    borderColor: authPalette.coffee,
     borderRadius: 9,
     borderWidth: 1,
     paddingHorizontal: 13,
     paddingVertical: 9,
   },
   editText: {
-    color: authPalette.rose,
+    color: authPalette.coffee,
     fontSize: 9,
     fontWeight: '600',
   },
@@ -394,7 +394,7 @@ const styles = StyleSheet.create({
   },
   stateCard: {
     alignItems: 'center',
-    backgroundColor: '#F0E8DF',
+    backgroundColor: authPalette.softSurface,
     borderRadius: 16,
     gap: 12,
     marginTop: 34,
@@ -418,7 +418,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   eyebrow: {
-    color: authPalette.rose,
+    color: authPalette.coffee,
     fontSize: 10,
     letterSpacing: 1.5,
     textTransform: 'uppercase',
@@ -438,7 +438,7 @@ const styles = StyleSheet.create({
     marginTop: 22,
   },
   descriptionCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: authPalette.white,
     borderColor: authPalette.border,
     borderRadius: 14,
     borderWidth: 1,
@@ -473,7 +473,7 @@ const styles = StyleSheet.create({
   },
   itemCard: {
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: authPalette.white,
     borderColor: authPalette.border,
     borderRadius: 13,
     borderWidth: 1,
@@ -489,7 +489,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   itemCategory: {
-    color: authPalette.rose,
+    color: authPalette.coffee,
     fontSize: 9,
     letterSpacing: 1,
     textTransform: 'uppercase',
@@ -506,7 +506,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   itemArrow: {
-    color: authPalette.rose,
+    color: authPalette.coffee,
     fontSize: 23,
     paddingHorizontal: 4,
   },
@@ -529,7 +529,7 @@ const styles = StyleSheet.create({
     fontSize: 22,
   },
   favoriteHeartActive: {
-    color: authPalette.rose,
+    color: authPalette.coffee,
   },
   favoriteLabel: {
     color: authPalette.charcoal,
@@ -543,20 +543,20 @@ const styles = StyleSheet.create({
     minHeight: 42,
   },
   deleteText: {
-    color: '#9B514D',
+    color: authPalette.error,
     fontSize: 10,
     fontWeight: '600',
     letterSpacing: 1,
   },
   confirmOverlay: {
     alignItems: 'center',
-    backgroundColor: 'rgba(41, 39, 37, 0.45)',
+    backgroundColor: 'rgba(71, 56, 53, 0.45)',
     flex: 1,
     justifyContent: 'center',
     padding: 22,
   },
   confirmCard: {
-    backgroundColor: '#FAF7F2',
+    backgroundColor: authPalette.background,
     borderColor: authPalette.border,
     borderRadius: 17,
     borderWidth: 1,
@@ -596,14 +596,14 @@ const styles = StyleSheet.create({
   },
   confirmDeleteButton: {
     alignItems: 'center',
-    backgroundColor: '#9B514D',
+    backgroundColor: authPalette.error,
     borderRadius: 8,
     justifyContent: 'center',
     minHeight: 42,
     paddingHorizontal: 13,
   },
   confirmDeleteText: {
-    color: '#FFFFFF',
+    color: authPalette.white,
     fontSize: 9,
     fontWeight: '600',
   },

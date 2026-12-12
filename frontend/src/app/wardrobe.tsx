@@ -123,6 +123,12 @@ export default function WardrobeScreen() {
   const [showManualForm, setShowManualForm] = useState(false);
   const [fixingItemId, setFixingItemId] = useState<number | null>(null);
   const [allTypesFor, setAllTypesFor] = useState<number | null>(null);
+  const [recentEditId, setRecentEditId] = useState<number | null>(null);
+  const [recentEditName, setRecentEditName] = useState('');
+  const [recentEditCategoryId, setRecentEditCategoryId] = useState<number | null>(null);
+  const [recentSavingIds, setRecentSavingIds] = useState<Set<number>>(
+    () => new Set()
+  );
   const [searchText, setSearchText] = useState('');
   const [filterCategoryId, setFilterCategoryId] = useState<number | null>(null);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
@@ -145,6 +151,9 @@ export default function WardrobeScreen() {
 
   const editingItem = items.find((item) => item.ItemId === editingItemId);
   const favoriteCount = items.filter((item) => item.IsFavorite).length;
+  const selectedItems = items.filter((item) =>
+    selectedItemIds.has(item.ItemId)
+  );
   const visibleItems = filterAndSortClothingItems(items, {
     categoryId: filterCategoryId,
     favoritesOnly,
@@ -552,6 +561,71 @@ export default function WardrobeScreen() {
       setError(getApiErrorMessage(fixError));
     } finally {
       setFixingItemId(null);
+    }
+  }
+
+  function startRecentEditing(item: ClothingItem): void {
+    setRecentEditId(item.ItemId);
+    setRecentEditName(item.ItemName ?? '');
+    setRecentEditCategoryId(item.CategoryId);
+  }
+
+  function cancelRecentEditing(): void {
+    setRecentEditId(null);
+    setRecentEditName('');
+    setRecentEditCategoryId(null);
+  }
+
+  async function confirmRecentItem(item: ClothingItem): Promise<void> {
+    if (!token) {
+      router.replace('/login');
+      return;
+    }
+
+    const isEditing = recentEditId === item.ItemId;
+    const trimmedName = isEditing
+      ? recentEditName.trim()
+      : (item.ItemName ?? '').trim();
+    const categoryId = isEditing ? recentEditCategoryId : item.CategoryId;
+
+    if (!trimmedName) {
+      setError('Add a name before confirming this item.');
+      return;
+    }
+    if (categoryId === null) {
+      setError('Choose a category before confirming this item.');
+      return;
+    }
+
+    setRecentSavingIds((current) => new Set(current).add(item.ItemId));
+    try {
+      await updateClothingItem(token, item.ItemId, {
+        categoryId,
+        itemName: trimmedName,
+        color: item.Color ?? '',
+        style: item.Style ?? '',
+      });
+      setRecentAdds((current) =>
+        current.filter((entry) => entry.item.ItemId !== item.ItemId)
+      );
+      setItems(await getClothingItems(token));
+      cancelRecentEditing();
+      setFeedback('Item confirmed and added to your wardrobe.');
+      setFeedbackType('success');
+    } catch (confirmError) {
+      setError(getApiErrorMessage(confirmError));
+    } finally {
+      setRecentSavingIds((current) => {
+        const next = new Set(current);
+        next.delete(item.ItemId);
+        return next;
+      });
+    }
+  }
+
+  async function confirmAllRecentItems(): Promise<void> {
+    for (const entry of [...recentAdds]) {
+      await confirmRecentItem(entry.item);
     }
   }
 
@@ -1077,18 +1151,12 @@ export default function WardrobeScreen() {
       >
         <View style={styles.header}>
           <AppNavigationDrawer />
-          <View>
-            <Text style={styles.logo}>stylista.</Text>
-            <Text style={styles.tagline}>YOUR PERSONAL STYLE SPACE</Text>
-          </View>
+          <Text style={styles.logo}>stylista.</Text>
           <View style={styles.headerSpacer} />
         </View>
 
-        <Text style={styles.eyebrow}>YOUR STYLE, REIMAGINED</Text>
         <Text style={styles.title}>Digital Wardrobe</Text>
-        <Text style={styles.description}>
-          A thoughtful home for the pieces you own and the outfits you create.
-        </Text>
+        <Text style={styles.eyebrow}>— YOUR STYLE, REIMAGINED</Text>
 
         {!loading && (
           <View style={styles.statsSummary}>
@@ -1121,7 +1189,7 @@ export default function WardrobeScreen() {
 
         {loading ? (
           <View style={styles.status}>
-            <ActivityIndicator color={authPalette.rose} size="large" />
+            <ActivityIndicator color={authPalette.coffee} size="large" />
             <Text style={styles.statusText}>Loading your wardrobe...</Text>
           </View>
         ) : (
@@ -1143,8 +1211,7 @@ export default function WardrobeScreen() {
             <View style={styles.formCard}>
               <Text style={styles.sectionTitle}>Add to your wardrobe</Text>
               <Text style={styles.autoHint}>
-                Just add photos — Stylista recognises the type (including kurti,
-                shalwar, dupatta, lehenga, saree…), colour and style for you.
+                Turn your favourite pieces into a digital wardrobe.
               </Text>
               <Pressable
                 accessibilityRole="button"
@@ -1153,7 +1220,7 @@ export default function WardrobeScreen() {
                 style={[styles.saveButton, autoProgress ? styles.disabledButton : undefined]}
               >
                 {autoProgress ? (
-                  <ActivityIndicator color="#FFFFFF" />
+                  <ActivityIndicator color={authPalette.white} />
                 ) : (
                   <Text style={styles.saveButtonText}>ADD PHOTOS</Text>
                 )}
@@ -1168,10 +1235,56 @@ export default function WardrobeScreen() {
                 <View key={item.ItemId} style={styles.autoRow}>
                   <Image source={{ uri: localUri }} style={styles.autoThumb} />
                   <View style={styles.autoInfo}>
-                    <Text style={styles.autoName}>{item.ItemName}</Text>
-                    <Text style={styles.autoMeta}>
-                      {item.CategoryName} · {item.Color} · {item.Style}
-                    </Text>
+                    {recentEditId === item.ItemId ? (
+                      <View style={styles.recentEditForm}>
+                        <Text style={styles.fieldLabel}>ITEM NAME</Text>
+                        <TextInput
+                          accessibilityLabel="Recently added item name"
+                          maxLength={100}
+                          onChangeText={setRecentEditName}
+                          placeholder="Item name"
+                          placeholderTextColor={authPalette.muted}
+                          style={styles.recentEditInput}
+                          value={recentEditName}
+                        />
+                        <Text style={styles.fieldLabel}>CATEGORY</Text>
+                        <View style={styles.recentCategoryList}>
+                          {categories.map((category) => (
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityState={{
+                                selected: recentEditCategoryId === category.CategoryId,
+                              }}
+                              disabled={fixingItemId === item.ItemId}
+                              key={category.CategoryId}
+                              onPress={() => setRecentEditCategoryId(category.CategoryId)}
+                              style={[
+                                styles.categoryButton,
+                                recentEditCategoryId === category.CategoryId &&
+                                  styles.categoryButtonSelected,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.categoryText,
+                                  recentEditCategoryId === category.CategoryId &&
+                                    styles.categoryTextSelected,
+                                ]}
+                              >
+                                {category.CategoryName}
+                              </Text>
+                            </Pressable>
+                          ))}
+                        </View>
+                      </View>
+                    ) : (
+                      <>
+                        <Text style={styles.autoName}>{item.ItemName}</Text>
+                        <Text style={styles.autoMeta}>
+                          {item.CategoryName} · {item.Color} · {item.Style}
+                        </Text>
+                      </>
+                    )}
                     {detection.needs_review ? (
                       <Text style={styles.autoQuestion}>
                         Not sure — is it one of these?
@@ -1262,9 +1375,57 @@ export default function WardrobeScreen() {
                           ))}
                       </View>
                     ) : null}
+                    <View style={styles.recentActions}>
+                      {recentEditId === item.ItemId ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={cancelRecentEditing}
+                          style={styles.recentCancelButton}
+                        >
+                          <Text style={styles.recentCancelText}>CANCEL</Text>
+                        </Pressable>
+                      ) : (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => startRecentEditing(item)}
+                          style={styles.recentEditButton}
+                        >
+                          <Text style={styles.recentEditText}>EDIT</Text>
+                        </Pressable>
+                      )}
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={recentSavingIds.has(item.ItemId)}
+                        onPress={() => void confirmRecentItem(item)}
+                        style={[
+                          styles.recentConfirmButton,
+                          recentSavingIds.has(item.ItemId) && styles.disabledButton,
+                        ]}
+                      >
+                        {recentSavingIds.has(item.ItemId) ? (
+                          <ActivityIndicator color={authPalette.white} size="small" />
+                        ) : (
+                          <Text style={styles.recentConfirmText}>CONFIRM</Text>
+                        )}
+                      </Pressable>
+                    </View>
                   </View>
                 </View>
               ))}
+
+              {recentAdds.length > 1 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={recentSavingIds.size > 0}
+                  onPress={() => void confirmAllRecentItems()}
+                  style={[
+                    styles.confirmAllButton,
+                    recentSavingIds.size > 0 && styles.disabledButton,
+                  ]}
+                >
+                  <Text style={styles.confirmAllText}>CONFIRM ALL ITEMS</Text>
+                </Pressable>
+              ) : null}
 
               <Pressable
                 accessibilityRole="button"
@@ -1377,7 +1538,7 @@ export default function WardrobeScreen() {
                 style={[styles.saveButton, saving && styles.disabledButton]}
               >
                 {saving ? (
-                  <ActivityIndicator color="#FFFFFF" />
+                  <ActivityIndicator color={authPalette.white} />
                 ) : (
                   <Text style={styles.saveButtonText}>ADD TO WARDROBE</Text>
                 )}
@@ -1549,7 +1710,7 @@ export default function WardrobeScreen() {
                             {loadingImages[item.ItemId] &&
                             !imageUris[item.ItemId] ? (
                               <ActivityIndicator
-                                color={authPalette.rose}
+                                color={authPalette.coffee}
                                 style={styles.imageLoading}
                               />
                             ) : null}
@@ -1675,39 +1836,84 @@ export default function WardrobeScreen() {
       </ScrollView>
       {selectionMode ? (
         <View style={styles.selectionFooter}>
-          <Pressable
-            accessibilityRole="button"
-            disabled={selectedItemIds.size === 0 || bulkDeleting}
-            onPress={confirmBulkDelete}
-            style={[
-              styles.deleteSelectedButton,
-              (selectedItemIds.size === 0 || bulkDeleting) &&
-                styles.disabledButton,
-            ]}
-          >
-            {bulkDeleting ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <Text style={styles.deleteSelectedText}>DELETE ({selectedItemIds.size})</Text>
-            )}
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{
-              disabled: selectedItemIds.size === 0 || bulkDeleting,
-            }}
-            disabled={selectedItemIds.size === 0 || bulkDeleting}
-            onPress={handleCreateOutfitFromSelection}
-            style={[
-              styles.createOutfitButton,
-              (selectedItemIds.size === 0 || bulkDeleting) &&
-                styles.disabledButton,
-            ]}
-          >
-            <Text style={styles.createOutfitText}>
-              CREATE OUTFIT ({selectedItemIds.size})
-            </Text>
-          </Pressable>
+          {selectedItems.length > 0 ? (
+            <View style={styles.selectionReviewHeader}>
+              <Text style={styles.selectionReviewTitle}>SELECTED ITEMS</Text>
+              <Text style={styles.selectionReviewCount}>
+                {selectedItems.length}
+              </Text>
+            </View>
+          ) : null}
+          {selectedItems.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.selectionReviewList}
+            >
+              {selectedItems.map((item) => (
+                <View key={item.ItemId} style={styles.selectedReviewChip}>
+                  {imageUris[item.ItemId] ? (
+                    <Image
+                      accessibilityLabel={item.ItemName ?? item.CategoryName}
+                      source={{ uri: imageUris[item.ItemId] }}
+                      style={styles.selectedReviewImage}
+                    />
+                  ) : (
+                    <View style={styles.selectedReviewImagePlaceholder}>
+                      <Text style={styles.selectedReviewMark}>✦</Text>
+                    </View>
+                  )}
+                  <Pressable
+                    accessibilityLabel={`Unselect ${
+                      item.ItemName || item.CategoryName
+                    }`}
+                    accessibilityRole="button"
+                    onPress={() => toggleSelection(item.ItemId)}
+                    style={styles.selectedReviewRemove}
+                  >
+                    <Text style={styles.selectedReviewRemoveText}>×</Text>
+                  </Pressable>
+                </View>
+              ))}
+            </ScrollView>
+          ) : (
+            <Text style={styles.selectionEmptyText}>No items selected</Text>
+          )}
+          <View style={styles.selectionFooterActions}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={selectedItemIds.size === 0 || bulkDeleting}
+              onPress={confirmBulkDelete}
+              style={[
+                styles.deleteSelectedButton,
+                (selectedItemIds.size === 0 || bulkDeleting) &&
+                  styles.disabledButton,
+              ]}
+            >
+              {bulkDeleting ? (
+                <ActivityIndicator color={authPalette.white} />
+              ) : (
+                <Text style={styles.deleteSelectedText}>DELETE ({selectedItemIds.size})</Text>
+              )}
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{
+                disabled: selectedItemIds.size === 0 || bulkDeleting,
+              }}
+              disabled={selectedItemIds.size === 0 || bulkDeleting}
+              onPress={handleCreateOutfitFromSelection}
+              style={[
+                styles.createOutfitButton,
+                (selectedItemIds.size === 0 || bulkDeleting) &&
+                  styles.disabledButton,
+              ]}
+            >
+              <Text style={styles.createOutfitText}>
+                CREATE OUTFIT ({selectedItemIds.size})
+              </Text>
+            </Pressable>
+          </View>
         </View>
       ) : null}
       <Modal
@@ -1848,7 +2054,7 @@ export default function WardrobeScreen() {
                       ]}
                     >
                       {editSaving ? (
-                        <ActivityIndicator color="#FFFFFF" />
+                        <ActivityIndicator color={authPalette.white} />
                       ) : (
                         <Text style={styles.saveButtonText}>SAVE CHANGES</Text>
                       )}
@@ -1977,11 +2183,12 @@ function FavoriteToast({ isFavorite }: { isFavorite: boolean }) {
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#FAF7F2',
+    backgroundColor: authPalette.background,
     flex: 1,
   },
   content: {
     padding: 28,
+    paddingTop: 20,
     paddingBottom: 52,
   },
   contentWithSelectionFooter: {
@@ -1991,28 +2198,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 52,
+    marginBottom: 36,
   },
   headerSpacer: {
     width: 42,
   },
   logo: {
     color: authPalette.charcoal,
-    fontSize: 28,
+    fontSize: 22,
     fontWeight: '600',
-    letterSpacing: -1.5,
-  },
-  tagline: {
-    color: authPalette.muted,
-    fontSize: 8,
-    letterSpacing: 1.7,
-    marginTop: 4,
+    letterSpacing: -1,
   },
   eyebrow: {
-    color: authPalette.rose,
-    fontSize: 10,
-    letterSpacing: 2,
-    marginBottom: 12,
+    color: authPalette.sage,
+    fontSize: 16,
+    fontWeight: '600',
+    letterSpacing: 1.6,
+    marginTop: 6,
   },
   title: {
     color: authPalette.charcoal,
@@ -2028,7 +2230,7 @@ const styles = StyleSheet.create({
     maxWidth: 320,
   },
   statsCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: authPalette.white,
     borderColor: authPalette.border,
     borderRadius: 16,
     borderWidth: 1,
@@ -2043,7 +2245,7 @@ const styles = StyleSheet.create({
   },
   statCell: {
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: authPalette.white,
     borderColor: authPalette.border,
     borderRadius: 14,
     borderWidth: 1,
@@ -2054,8 +2256,8 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
   },
   statCellSelected: {
-    backgroundColor: '#F0E8DF',
-    borderColor: authPalette.rose,
+    backgroundColor: authPalette.butter,
+    borderColor: authPalette.sage,
     borderWidth: 1.5,
   },
   statNumber: {
@@ -2071,7 +2273,7 @@ const styles = StyleSheet.create({
   },
   status: {
     alignItems: 'center',
-    backgroundColor: '#F0E8DF',
+    backgroundColor: authPalette.softSurface,
     borderRadius: 18,
     gap: 16,
     marginTop: 32,
@@ -2118,15 +2320,105 @@ const styles = StyleSheet.create({
   autoInfo: { flex: 1, gap: 3 },
   autoName: { fontSize: 15, fontWeight: '700', color: authPalette.charcoal },
   autoMeta: { fontSize: 12, color: authPalette.muted, textTransform: 'capitalize' },
-  autoQuestion: { fontSize: 12, color: authPalette.rose, fontWeight: '700' },
+  autoQuestion: { fontSize: 12, color: authPalette.coffee, fontWeight: '700' },
   autoChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
   manualToggle: { alignSelf: 'center', paddingVertical: 10, marginTop: 6 },
-  manualToggleText: { color: authPalette.rose, fontWeight: '600' },
+  manualToggleText: { color: authPalette.coffee, fontWeight: '600' },
+  recentEditForm: {
+    gap: 8,
+  },
+  recentEditInput: {
+    backgroundColor: authPalette.background,
+    borderColor: authPalette.border,
+    borderRadius: 10,
+    borderWidth: 1,
+    color: authPalette.charcoal,
+    fontSize: 14,
+    minHeight: 44,
+    paddingHorizontal: 12,
+  },
+  recentCategoryList: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  recentActions: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 8,
+    justifyContent: 'flex-end',
+    marginTop: 10,
+  },
+  recentEditButton: {
+    alignItems: 'center',
+    borderColor: authPalette.sage,
+    borderRadius: 9,
+    borderWidth: 1,
+    justifyContent: 'center',
+    minHeight: 38,
+    paddingHorizontal: 14,
+  },
+  recentEditText: {
+    color: authPalette.coffee,
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+  },
+  recentCancelButton: {
+    alignItems: 'center',
+    borderRadius: 9,
+    justifyContent: 'center',
+    minHeight: 38,
+    paddingHorizontal: 10,
+  },
+  recentCancelText: {
+    color: authPalette.muted,
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+  },
+  recentConfirmButton: {
+    alignItems: 'center',
+    backgroundColor: authPalette.sage,
+    borderRadius: 9,
+    justifyContent: 'center',
+    minHeight: 38,
+    minWidth: 94,
+    paddingHorizontal: 14,
+  },
+  recentConfirmText: {
+    color: authPalette.charcoal,
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+  },
+  confirmAllButton: {
+    alignItems: 'center',
+    alignSelf: 'stretch',
+    backgroundColor: authPalette.charcoal,
+    borderRadius: 10,
+    justifyContent: 'center',
+    marginTop: 12,
+    minHeight: 48,
+  },
+  confirmAllText: {
+    color: authPalette.white,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1.2,
+  },
   formCard: {
-    backgroundColor: '#F0E8DF',
+    backgroundColor: authPalette.softSurface,
+    borderColor: authPalette.sage,
     borderRadius: 18,
+    borderWidth: 1,
+    elevation: 3,
     marginTop: 32,
     padding: 20,
+    shadowColor: authPalette.sage,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.22,
+    shadowRadius: 10,
   },
   categoryPrompt: {
     color: authPalette.muted,
@@ -2134,7 +2426,7 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   editModalBackdrop: {
-    backgroundColor: 'rgba(41, 39, 37, 0.48)',
+    backgroundColor: authPalette.overlay,
     flex: 1,
     justifyContent: 'center',
     paddingHorizontal: 18,
@@ -2145,7 +2437,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   editModalCard: {
-    backgroundColor: '#FAF7F2',
+    backgroundColor: authPalette.background,
     borderColor: authPalette.border,
     borderRadius: 20,
     borderWidth: 1,
@@ -2157,7 +2449,7 @@ const styles = StyleSheet.create({
     shadowRadius: 18,
   },
   editModalEyebrow: {
-    color: authPalette.rose,
+    color: authPalette.coffee,
     fontSize: 9,
     letterSpacing: 1.8,
     marginBottom: 6,
@@ -2187,7 +2479,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   categoryButton: {
-    backgroundColor: '#FAF7F2',
+    backgroundColor: authPalette.background,
     borderColor: authPalette.border,
     borderRadius: 18,
     borderWidth: 1,
@@ -2199,17 +2491,17 @@ const styles = StyleSheet.create({
     borderColor: authPalette.charcoal,
   },
   sortButtonOpen: {
-    borderColor: authPalette.rose,
+    borderColor: authPalette.coffee,
   },
   categoryText: {
     color: authPalette.charcoal,
     fontSize: 12,
   },
   categoryTextSelected: {
-    color: '#FFFFFF',
+    color: authPalette.white,
   },
   input: {
-    backgroundColor: '#FAF7F2',
+    backgroundColor: authPalette.background,
     borderColor: authPalette.border,
     borderRadius: 10,
     borderWidth: 1,
@@ -2253,7 +2545,7 @@ const styles = StyleSheet.create({
     opacity: 0.65,
   },
   saveButtonText: {
-    color: '#FFFFFF',
+    color: authPalette.white,
     fontSize: 11,
     fontWeight: '600',
     letterSpacing: 1.3,
@@ -2286,8 +2578,84 @@ const styles = StyleSheet.create({
     color: authPalette.muted,
     fontSize: 13,
   },
+  selectionReview: {
+    backgroundColor: authPalette.softSurface,
+    borderColor: authPalette.sage,
+    borderRadius: 16,
+    borderWidth: 1,
+    marginBottom: 16,
+    padding: 12,
+  },
+  selectionReviewHeader: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  selectionReviewTitle: {
+    color: authPalette.charcoal,
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1.4,
+  },
+  selectionReviewCount: {
+    color: authPalette.charcoal,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  selectionReviewList: {
+    gap: 8,
+  },
+  selectedReviewChip: {
+    alignItems: 'center',
+    height: 64,
+    justifyContent: 'center',
+    marginRight: 4,
+    position: 'relative',
+    width: 64,
+  },
+  selectedReviewImage: {
+    backgroundColor: authPalette.background,
+    borderColor: authPalette.border,
+    borderRadius: 10,
+    borderWidth: 1,
+    height: 60,
+    width: 60,
+  },
+  selectedReviewImagePlaceholder: {
+    alignItems: 'center',
+    backgroundColor: authPalette.background,
+    borderColor: authPalette.border,
+    borderRadius: 10,
+    borderWidth: 1,
+    height: 60,
+    justifyContent: 'center',
+    width: 60,
+  },
+  selectedReviewMark: {
+    color: authPalette.sage,
+    fontSize: 18,
+  },
+  selectedReviewRemove: {
+    alignItems: 'center',
+    backgroundColor: authPalette.white,
+    borderColor: authPalette.sage,
+    borderRadius: 12,
+    borderWidth: 1,
+    height: 24,
+    justifyContent: 'center',
+    position: 'absolute',
+    right: -2,
+    top: -2,
+    width: 24,
+  },
+  selectedReviewRemoveText: {
+    color: authPalette.charcoal,
+    fontSize: 20,
+    lineHeight: 22,
+  },
   filterCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: authPalette.white,
     borderColor: authPalette.border,
     borderRadius: 16,
     borderWidth: 1,
@@ -2300,7 +2668,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   searchInput: {
-    backgroundColor: '#FAF7F2',
+    backgroundColor: authPalette.background,
     borderColor: authPalette.border,
     borderRadius: 10,
     borderWidth: 1,
@@ -2318,7 +2686,7 @@ const styles = StyleSheet.create({
     width: 36,
   },
   clearSearchIcon: {
-    color: authPalette.rose,
+    color: authPalette.coffee,
     fontSize: 28,
     lineHeight: 32,
   },
@@ -2331,7 +2699,7 @@ const styles = StyleSheet.create({
   },
   sortIconButton: {
     alignItems: 'center',
-    backgroundColor: '#FAF7F2',
+    backgroundColor: authPalette.background,
     borderColor: authPalette.border,
     borderRadius: 12,
     borderWidth: 1,
@@ -2348,14 +2716,14 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   sortMenu: {
-    backgroundColor: '#FFFFFF',
-    borderColor: '#E8DED4',
+    backgroundColor: authPalette.white,
+    borderColor: authPalette.border,
     borderRadius: 14,
     borderWidth: 1,
     elevation: 10,
     padding: 8,
     position: 'absolute',
-    shadowColor: '#292725',
+    shadowColor: authPalette.charcoal,
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.14,
     shadowRadius: 12,
@@ -2378,18 +2746,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
   },
   sortMenuOptionSelected: {
-    backgroundColor: '#FAF7F2',
+    backgroundColor: authPalette.background,
   },
   sortMenuOptionText: {
     color: authPalette.charcoal,
     fontSize: 13,
   },
   sortMenuOptionTextSelected: {
-    color: authPalette.rose,
+    color: authPalette.coffee,
     fontWeight: '600',
   },
   sortMenuCheck: {
-    color: authPalette.rose,
+    color: authPalette.coffee,
     fontSize: 17,
     fontWeight: '600',
   },
@@ -2398,7 +2766,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   selectionTopBar: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: authPalette.white,
     borderBottomColor: authPalette.border,
     borderBottomWidth: 1,
     elevation: 4,
@@ -2424,7 +2792,7 @@ const styles = StyleSheet.create({
   },
   selectionBackButton: {
     alignItems: 'center',
-    backgroundColor: '#FAF7F2',
+    backgroundColor: authPalette.background,
     borderColor: authPalette.border,
     borderRadius: 10,
     borderWidth: 1,
@@ -2448,7 +2816,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   selectionTopChip: {
-    backgroundColor: '#FAF7F2',
+    backgroundColor: authPalette.background,
     borderColor: authPalette.border,
     borderRadius: 999,
     borderWidth: 1,
@@ -2470,14 +2838,22 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   selectionFooter: {
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: authPalette.white,
     borderTopColor: authPalette.border,
     borderTopWidth: 1,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
     paddingHorizontal: 20,
     paddingVertical: 11,
+  },
+  selectionFooterActions: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 8,
+  },
+  selectionEmptyText: {
+    color: authPalette.muted,
+    fontSize: 12,
+    paddingVertical: 8,
   },
   footerSelectedCount: {
     color: authPalette.charcoal,
@@ -2491,41 +2867,41 @@ const styles = StyleSheet.create({
   },
   createOutfitButton: {
     alignItems: 'center',
-    backgroundColor: authPalette.rose,
+    backgroundColor: authPalette.coffee,
     borderRadius: 9,
     justifyContent: 'center',
     minHeight: 38,
     paddingHorizontal: 12,
   },
   createOutfitText: {
-    color: '#FFFFFF',
+    color: authPalette.white,
     fontSize: 9,
     fontWeight: '700',
     letterSpacing: 0.6,
   },
   deleteSelectedButton: {
     alignItems: 'center',
-    backgroundColor: '#9B514D',
+    backgroundColor: authPalette.error,
     borderRadius: 8,
     justifyContent: 'center',
     minHeight: 36,
     paddingHorizontal: 12,
   },
   deleteSelectedText: {
-    color: '#FFFFFF',
+    color: authPalette.white,
     fontSize: 9,
     fontWeight: '600',
     letterSpacing: 0.8,
   },
   emptyCard: {
     alignItems: 'center',
-    backgroundColor: '#F0E8DF',
+    backgroundColor: authPalette.softSurface,
     borderRadius: 18,
     paddingHorizontal: 24,
     paddingVertical: 38,
   },
   wardrobeMark: {
-    color: authPalette.rose,
+    color: authPalette.coffee,
     fontSize: 30,
     marginBottom: 14,
   },
@@ -2547,13 +2923,13 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   itemCard: {
-    backgroundColor: '#F0E8DF',
+    backgroundColor: authPalette.white,
     borderRadius: 16,
     padding: 12,
   },
   itemCardSelected: {
-    backgroundColor: '#FBF0EC',
-    borderColor: authPalette.rose,
+    backgroundColor: authPalette.butter,
+    borderColor: authPalette.sage,
     borderWidth: 2,
   },
   itemMain: {
@@ -2563,7 +2939,7 @@ const styles = StyleSheet.create({
   },
   selectionIndicator: {
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: authPalette.white,
     borderColor: authPalette.muted,
     borderRadius: 12,
     borderWidth: 1.5,
@@ -2572,16 +2948,16 @@ const styles = StyleSheet.create({
     width: 24,
   },
   selectionIndicatorSelected: {
-    backgroundColor: authPalette.rose,
-    borderColor: authPalette.rose,
+    backgroundColor: authPalette.sage,
+    borderColor: authPalette.sage,
   },
   selectionIndicatorText: {
-    color: '#FFFFFF',
+    color: authPalette.charcoal,
     fontSize: 15,
     fontWeight: '700',
   },
   itemImage: {
-    backgroundColor: '#FAF7F2',
+    backgroundColor: authPalette.background,
     borderRadius: 11,
     height: 142,
     width: 112,
@@ -2597,7 +2973,7 @@ const styles = StyleSheet.create({
     zIndex: 1,
   },
   imageError: {
-    color: '#9B514D',
+    color: authPalette.error,
     fontSize: 10,
     textAlign: 'center',
   },
@@ -2612,14 +2988,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   viewDetailsText: {
-    color: authPalette.rose,
+    color: authPalette.coffee,
     fontSize: 9,
     fontWeight: '600',
     letterSpacing: 1,
     marginTop: 12,
   },
   itemCategory: {
-    color: authPalette.rose,
+    color: authPalette.coffee,
     fontSize: 10,
     letterSpacing: 1.2,
     textTransform: 'uppercase',
@@ -2663,12 +3039,12 @@ const styles = StyleSheet.create({
     lineHeight: 26,
   },
   favoriteIconActive: {
-    color: authPalette.rose,
+    color: authPalette.coffee,
   },
   favoriteToast: {
     alignItems: 'center',
-    backgroundColor: '#F0E4E2',
-    borderColor: '#E4CFCC',
+    backgroundColor: authPalette.errorBackground,
+    borderColor: authPalette.errorBorder,
     borderRadius: 9,
     borderWidth: 1,
     flexDirection: 'row',
@@ -2683,7 +3059,7 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   favoriteToastHeart: {
-    color: authPalette.rose,
+    color: authPalette.coffee,
     fontSize: 12,
   },
   favoriteToastText: {
@@ -2709,7 +3085,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   deleteActionText: {
-    color: '#9B514D',
+    color: authPalette.error,
     fontSize: 9,
     fontWeight: '600',
     letterSpacing: 1,
