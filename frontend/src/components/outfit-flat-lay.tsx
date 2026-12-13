@@ -4,7 +4,6 @@ import {
   ActivityIndicator,
   Image,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -13,17 +12,10 @@ import {
 import { AuthenticatedClothingImage } from '@/components/authenticated-clothing-image';
 import { DummyOutfitComposition } from '@/components/dummy-outfit-composition';
 import { authPalette } from '@/components/auth-ui';
-import { availableStyledLookVariations, layoutFlatLay } from '@/lib/outfit-composition';
-import { createStyledLook, type ClothingItem, type StyledLookVariation } from '@/lib/api';
+import { layoutFlatLay } from '@/lib/outfit-composition';
+import { createStyledLook, type ClothingItem } from '@/lib/api';
 
 type PreviewMode = 'board' | 'mannequin';
-
-const VARIATION_LABELS: Record<StyledLookVariation, string> = {
-  editorial: 'Editorial',
-  layered: 'Layered',
-  open: 'Open',
-  'front-tuck': 'Front tuck',
-};
 
 // One Board flat-lay render at a time so local backend cutouts stay responsive.
 let styledLookQueue: Promise<unknown> = Promise.resolve();
@@ -55,7 +47,6 @@ export function OutfitFlatLay({
   token,
   compact = false,
   previewFrame = false,
-  enableVariations = false,
   boardOnly = false,
   sizeAdjustments = {},
 }: {
@@ -63,7 +54,6 @@ export function OutfitFlatLay({
   token: string;
   compact?: boolean;
   previewFrame?: boolean;
-  enableVariations?: boolean;
   boardOnly?: boolean;
   sizeAdjustments?: Record<number, number>;
 }) {
@@ -72,22 +62,16 @@ export function OutfitFlatLay({
   const [boardFailedKey, setBoardFailedKey] = useState('');
   const [retryCount, setRetryCount] = useState(0);
   const [view, setView] = useState<PreviewMode>('board');
-  const [selectedVariation, setSelectedVariation] =
-    useState<StyledLookVariation>('editorial');
 
   const itemsKey = items
     .map((item) => item.ItemId)
     .sort((a, b) => a - b)
     .join(',');
 
-  const variationOptions = availableStyledLookVariations(items);
   const viewOptions: PreviewMode[] = boardOnly
     ? ['board']
     : ['board', 'mannequin'];
-  const variation = variationOptions.includes(selectedVariation)
-    ? selectedVariation
-    : 'editorial';
-  const boardRequestKey = `${variation}:${itemsKey}`;
+  const boardRequestKey = `editorial:${itemsKey}`;
   const boardReady = Boolean(boardUri) && boardKey === boardRequestKey;
   const boardLoading =
     view === 'board' && !boardReady && boardFailedKey !== boardRequestKey;
@@ -98,12 +82,12 @@ export function OutfitFlatLay({
     let active = true;
     if (!token || items.length === 0 || view !== 'board') return undefined;
     const ids = items.map((item) => item.ItemId);
-    const key = `${variation}:${ids
+    const key = `editorial:${ids
       .slice()
       .sort((a, b) => a - b)
       .join(',')}`;
     queueStyledLook(() =>
-      active ? createStyledLook(token, ids, 'board', variation) : Promise.reject(new Error('skipped')),
+      active ? createStyledLook(token, ids, 'board') : Promise.reject(new Error('skipped')),
     )
       .then(async (result) => {
         const uri = await downloadProtectedImage(
@@ -124,10 +108,10 @@ export function OutfitFlatLay({
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, itemsKey, retryCount, variation, view]);
+  }, [token, itemsKey, retryCount, view]);
 
   const boardAspectRatio = 900 / 1200;
-  const localLayout = layoutFlatLay(items, variation);
+  const localLayout = layoutFlatLay(items);
 
   return (
     <View
@@ -252,47 +236,6 @@ export function OutfitFlatLay({
               ) : null}
             </View>
           </View>
-          {enableVariations && variationOptions.length > 1 ? (
-            <ScrollView
-              accessibilityLabel="Choose a styling variation"
-              contentContainerStyle={styles.variationSelector}
-              horizontal
-              nestedScrollEnabled
-              showsHorizontalScrollIndicator
-              style={styles.variationScroll}
-            >
-              <Text style={styles.variationHeading}>STYLE</Text>
-              {variationOptions.map((option, index) => (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: option === variation }}
-                    key={option}
-                    onPress={() => setSelectedVariation(option)}
-                    style={[
-                      styles.variationOption,
-                      option === variation && styles.variationOptionActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.variationNumber,
-                        option === variation && styles.variationTextActive,
-                      ]}
-                    >
-                      {index + 1}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.variationText,
-                        option === variation && styles.variationTextActive,
-                      ]}
-                    >
-                      {VARIATION_LABELS[option]}
-                    </Text>
-                  </Pressable>
-              ))}
-            </ScrollView>
-          ) : null}
           {!previewFrame && !boardLoading && (boardFailed || !compact) ? (
             <View style={styles.captionContainer}>
               <Text style={[styles.caption, compact && styles.compactCaption]}>
@@ -418,11 +361,6 @@ const styles = StyleSheet.create({
     position: 'relative',
     width: '100%',
   },
-  stageWithVariations: {
-    flex: 1,
-    minWidth: 0,
-    width: 'auto',
-  },
   stagePreviewFrame: {
     flex: 1,
     height: '100%',
@@ -458,55 +396,6 @@ const styles = StyleSheet.create({
   loadingHint: {
     color: authPalette.muted,
     fontSize: 12,
-  },
-  variationSelector: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: 6,
-    paddingHorizontal: 2,
-  },
-  variationHeading: {
-    color: authPalette.muted,
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 0.8,
-    marginRight: 2,
-  },
-  variationOption: {
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,254,247,0.72)',
-    borderColor: authPalette.border,
-    borderRadius: 12,
-    borderWidth: 1,
-    flexDirection: 'row',
-    gap: 6,
-    justifyContent: 'center',
-    minHeight: 38,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  variationScroll: {
-    flexGrow: 0,
-    marginTop: 8,
-    maxHeight: 46,
-  },
-  variationOptionActive: {
-    backgroundColor: authPalette.charcoal,
-    borderColor: authPalette.charcoal,
-  },
-  variationNumber: {
-    color: authPalette.muted,
-    fontSize: 9,
-    fontWeight: '700',
-  },
-  variationText: {
-    color: authPalette.charcoal,
-    fontSize: 9,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
-  variationTextActive: {
-    color: authPalette.white,
   },
   formView: {
     gap: 8,

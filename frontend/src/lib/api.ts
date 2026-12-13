@@ -756,8 +756,6 @@ export interface StyledLookResult {
   cached: boolean;
 }
 
-export type StyledLookVariation = 'editorial' | 'layered' | 'open' | 'front-tuck';
-
 /** The user's own garment photos arranged in a local flat-lay composition. */
 export type StyledLookStyle = 'board' | 'body';
 
@@ -766,11 +764,10 @@ export function createStyledLook(
   token: string,
   itemIds: number[],
   style: StyledLookStyle = 'board',
-  variation: StyledLookVariation = 'editorial',
 ): Promise<StyledLookResult> {
   return request<StyledLookResult>('/outfits/styled-look', {
     method: 'POST',
-    body: { item_ids: itemIds, style, variation },
+    body: { item_ids: itemIds, style, variation: 'editorial' },
     token,
   });
 }

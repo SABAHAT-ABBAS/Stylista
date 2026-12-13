@@ -516,7 +516,6 @@ export default function OutfitBuilderScreen() {
                 {token ? (
                   <OutfitFlatLay
                     boardOnly
-                    enableVariations
                     items={selectedItems}
                     sizeAdjustments={sizeAdjustments}
                     token={token}
@@ -800,7 +799,12 @@ export default function OutfitBuilderScreen() {
             <Text style={styles.sectionTitle}>Add wardrobe items</Text>
             <Text style={styles.countText}>{selectedItemIds.length} selected</Text>
           </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pickerChips}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.pickerChips}
+            style={styles.pickerCategoryScroll}
+          >
             {([
               ['summer', 'Summer'],
               ['winter', 'Winter'],

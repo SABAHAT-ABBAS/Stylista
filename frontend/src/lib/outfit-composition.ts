@@ -1,4 +1,4 @@
-import type { ClothingItem, StyledLookVariation } from '@/lib/api';
+import type { ClothingItem } from '@/lib/api';
 import { slotFor } from '@/lib/outfit-body-layout';
 
 export interface FlatLayPosition {
@@ -10,71 +10,17 @@ export interface FlatLayPosition {
   zIndex: number;
 }
 
-export function availableStyledLookVariations(items: ClothingItem[]): StyledLookVariation[] {
-  const slots = items.map((item) => slotFor(item));
-  const hasBody = slots.includes('body');
-  const hasTop = slots.includes('top') || slots.includes('longTop');
-  const hasBottom = slots.includes('bottom') || slots.includes('longBottom');
-  const hasLayer = slots.includes('layer');
-  const hasBase = hasBody || hasTop;
-  const hasOpenableLayer = items.some((item) => {
-    if (slotFor(item) !== 'layer') {
-      return false;
-    }
-    const description = `${item.CategoryName} ${item.ItemName ?? ''}`.toLowerCase();
-    return (
-      !/\b(sweater|pullover)\b/.test(description) &&
-      /\b(outerwear|jacket|coat|cardigan|overshirt|button[- ]?down)\b/.test(description)
-    );
-  }) || (
-    !hasLayer &&
-    slots.filter((slot) => slot === 'top' || slot === 'longTop').length > 1 &&
-    items.some((item) => /\bbutton[- ]?down\b/i.test(item.ItemName ?? ''))
-  );
-  const variations: StyledLookVariation[] = ['editorial'];
-
-  if (hasBase && hasLayer) {
-    variations.push('layered');
-  }
-  if (hasBase && hasOpenableLayer) {
-    variations.push('open');
-  }
-  if (slots.includes('top') && hasBottom) {
-    variations.push('front-tuck');
-  }
-  return variations;
-}
-
-export function layoutFlatLay(
-  items: ClothingItem[],
-  variation: StyledLookVariation = 'editorial',
-): FlatLayPosition[] {
+export function layoutFlatLay(items: ClothingItem[]): FlatLayPosition[] {
   const slots = items.map((item) => ({ item, slot: slotFor(item) }));
   const body = slots.find((entry) => entry.slot === 'body');
   const regularLayer = slots.find((entry) => entry.slot === 'layer');
-  const openTopLayer =
-    variation === 'open' && !regularLayer
-      ? slots.find(
-          (entry) =>
-            entry.slot === 'top' &&
-            /\bbutton[- ]?down\b/i.test(entry.item.ItemName ?? '') &&
-            slots.some(
-              (candidate) =>
-                candidate.slot === 'top' && candidate.item.ItemId !== entry.item.ItemId,
-            ),
-        )
-      : undefined;
   const top = body
     ? undefined
-    : slots.find(
-        (entry) =>
-          (entry.slot === 'top' || entry.slot === 'longTop') &&
-          entry.item.ItemId !== openTopLayer?.item.ItemId,
-      );
+    : slots.find((entry) => entry.slot === 'top' || entry.slot === 'longTop');
   const bottom = body
     ? undefined
     : slots.find((entry) => entry.slot === 'bottom' || entry.slot === 'longBottom');
-  const layer = (body || top) ? regularLayer ?? openTopLayer : undefined;
+  const layer = (body || top) ? regularLayer : undefined;
   const hasMainGarment = Boolean(body || top || bottom);
   const hijab = hasMainGarment
     ? slots.find((entry) => entry.slot === 'hijab')
@@ -104,17 +50,17 @@ export function layoutFlatLay(
       {
         item: bottom.item,
         left: 7,
-        top: variation === 'front-tuck' ? 39 : 44,
+        top: 44,
         width: 54,
-        height: variation === 'front-tuck' ? 58 : 53,
-        zIndex: variation === 'front-tuck' ? 3 : 1,
+        height: 53,
+        zIndex: 1,
       },
       {
         item: top.item,
         left: 3,
         top: 3,
         width: 60,
-        height: variation === 'front-tuck' ? 51 : 54,
+        height: 54,
         zIndex: 2,
       }
     );
@@ -133,10 +79,10 @@ export function layoutFlatLay(
   if (layer) {
     positions.push({
       item: layer.item,
-      left: variation === 'editorial' ? 4 : 2,
-      top: variation === 'editorial' ? 8 : 2,
-      width: variation === 'open' ? 64 : variation === 'editorial' ? 56 : 60,
-      height: variation === 'editorial' ? 50 : 57,
+      left: 4,
+      top: 8,
+      width: 56,
+      height: 50,
       zIndex: 4,
     });
   }

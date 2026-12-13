@@ -12,6 +12,37 @@ from inference.outfit_board import BACKGROUND, compose_board, _tight  # noqa: E4
 from inference.outfit_composer import slot_for  # noqa: E402
 
 
+def color_bounds(
+    image: Image.Image,
+    color: tuple[int, int, int],
+) -> tuple[int, int, int, int]:
+    points = [
+        (index % image.width, index // image.width)
+        for index, pixel in enumerate(image.getdata())
+        if max(abs(pixel[channel] - color[channel]) for channel in range(3)) <= 12
+    ]
+    if not points:
+        raise AssertionError(f"Expected rendered color {color}")
+    return (
+        min(x for x, _ in points),
+        min(y for _, y in points),
+        max(x for x, _ in points) + 1,
+        max(y for _, y in points) + 1,
+    )
+
+
+def pixel_matches(
+    image: Image.Image,
+    x: int,
+    y: int,
+    color: tuple[int, int, int],
+) -> bool:
+    return max(
+        abs(channel - target)
+        for channel, target in zip(image.getpixel((x, y)), color)
+    ) <= 12
+
+
 class OutfitBoardTests(unittest.TestCase):
     def test_transparent_garments_are_categorized_and_composed_as_a_flat_lay(self):
         top = Image.new("RGBA", (100, 140), (0, 0, 0, 0))
@@ -85,6 +116,171 @@ class OutfitBoardTests(unittest.TestCase):
         coat_pixel = board.getpixel((380, 420))
         self.assertLessEqual(max(abs(shirt_pixel[index] - (210, 35, 52)[index]) for index in range(3)), 15)
         self.assertEqual((34, 78, 165), coat_pixel)
+
+    def test_long_coat_keeps_trousers_visible_through_open_front_and_shoes_present(self):
+        sweater = Image.new("RGBA", (100, 150), (230, 230, 230, 255))
+        trousers = Image.new("RGBA", (100, 180), (25, 70, 180, 255))
+        coat = Image.new("RGBA", (110, 190), (115, 105, 70, 255))
+        shoes = Image.new("RGBA", (100, 45), (145, 45, 50, 255))
+
+        board = compose_board([
+            ("Tops", "Wool sweater", sweater),
+            ("Bottoms", "Wide-leg trousers", trousers),
+            ("Outerwear", "Long wool coat", coat),
+            ("Shoes", "Leather shoes", shoes),
+        ])
+
+        coat_box = color_bounds(board, (115, 105, 70))
+        center_x = (coat_box[0] + coat_box[2]) // 2
+        trouser_box = color_bounds(board, (25, 70, 180))
+        visible_through_opening = any(
+            pixel_matches(board, center_x, y, (25, 70, 180))
+            for y in range(max(coat_box[1], trouser_box[1]), min(coat_box[3], trouser_box[3]))
+        )
+        self.assertTrue(
+            visible_through_opening,
+            "Trousers should show through the open coat center.",
+        )
+        self.assertTrue(color_bounds(board, (145, 45, 50)))
+
+    def test_short_coat_preserves_top_and_trouser_visibility(self):
+        top = Image.new("RGBA", (100, 130), (210, 35, 52, 255))
+        trousers = Image.new("RGBA", (100, 180), (34, 78, 165, 255))
+        coat = Image.new("RGBA", (105, 145), (35, 115, 75, 255))
+
+        board = compose_board([
+            ("Tops", "Cotton top", top),
+            ("Bottoms", "Straight trousers", trousers),
+            ("Outerwear", "Short coat", coat),
+        ])
+
+        coat_box = color_bounds(board, (35, 115, 75))
+        center_x = (coat_box[0] + coat_box[2]) // 2
+        trouser_box = color_bounds(board, (34, 78, 165))
+        self.assertTrue(
+            any(
+                pixel_matches(board, center_x, y, (34, 78, 165))
+                for y in range(max(coat_box[1], trouser_box[1]), min(coat_box[3], trouser_box[3]))
+            ),
+            "The short coat should not cover trousers through its open center.",
+        )
+        self.assertTrue(color_bounds(board, (210, 35, 52)))
+
+    def test_coat_scales_to_long_dress_without_hiding_its_open_center_or_hem(self):
+        dress = Image.new("RGBA", (400, 900), (220, 210, 190, 255))
+        coat = Image.new("RGBA", (360, 800), (115, 105, 70, 255))
+
+        board = compose_board([
+            ("Dresses", "Long striped dress", dress),
+            ("Outerwear", "Beige coat", coat),
+        ])
+
+        dress_box = color_bounds(board, (220, 210, 190))
+        coat_box = color_bounds(board, (115, 105, 70))
+        self.assertGreater(
+            coat_box[3] - coat_box[1],
+            int((dress_box[3] - dress_box[1]) * 0.85),
+            "The coat should scale up to suit a long dress underneath.",
+        )
+        self.assertGreater(
+            dress_box[3],
+            coat_box[3],
+            "The dress hem should remain visible below the coat.",
+        )
+        self.assertTrue(
+            any(
+                pixel_matches(board, (coat_box[0] + coat_box[2]) // 2, y, (220, 210, 190))
+                for y in range(coat_box[1], coat_box[3])
+            ),
+            "The dress should remain visible through the coat's open center.",
+        )
+
+    def test_sweater_layer_keeps_shirt_collar_sleeves_and_hem_visible(self):
+        shirt = Image.new("RGBA", (120, 180), (0, 0, 0, 0))
+        shirt_draw = ImageDraw.Draw(shirt)
+        shirt_draw.polygon(
+            [(40, 18), (80, 18), (98, 36), (118, 45), (105, 105), (94, 95),
+             (90, 170), (30, 170), (26, 95), (15, 105), (2, 45), (22, 36)],
+            fill=(220, 80, 125, 255),
+        )
+        shirt_draw.polygon(
+            [(43, 16), (60, 32), (77, 16), (70, 42), (50, 42)],
+            fill=(220, 80, 125, 255),
+        )
+
+        sweater = Image.new("RGBA", (120, 180), (0, 0, 0, 0))
+        ImageDraw.Draw(sweater).polygon(
+            [(35, 24), (48, 24), (60, 43), (72, 24), (85, 24), (100, 43),
+             (82, 61), (77, 150), (43, 150), (38, 61), (20, 43)],
+            fill=(35, 55, 95, 255),
+        )
+
+        board = compose_board([
+            ("Tops", "Button-down shirt", shirt),
+            ("Tops", "Sleeveless sweater", sweater),
+        ])
+
+        shirt_box = color_bounds(board, (220, 80, 125))
+        sweater_box = color_bounds(board, (35, 55, 95))
+        self.assertLess(
+            shirt_box[1],
+            sweater_box[1],
+            "The shirt collar should extend above the sweater.",
+        )
+        self.assertLess(
+            shirt_box[0],
+            sweater_box[0],
+            "The shirt sleeves should show beside the sweater.",
+        )
+        self.assertGreater(
+            shirt_box[2],
+            sweater_box[2],
+            "The shirt sleeves should show beside the sweater.",
+        )
+        self.assertGreater(
+            shirt_box[3],
+            sweater_box[3],
+            "The shirt hem should extend below the sweater.",
+        )
+
+    def test_button_down_can_be_tucked_or_untucked_with_bottom(self):
+        shirt = Image.new("RGBA", (100, 150), (190, 45, 65, 255))
+        trousers = Image.new("RGBA", (100, 180), (35, 80, 170, 255))
+        pieces = [
+            ("Tops", "Button-down shirt", shirt),
+            ("Bottoms", "Straight trousers", trousers),
+        ]
+
+        untucked = compose_board(pieces, variation="editorial")
+        tucked = compose_board(pieces, variation="front-tuck")
+
+        self.assertTrue(color_bounds(untucked, (190, 45, 65)))
+        self.assertTrue(color_bounds(tucked, (190, 45, 65)))
+        self.assertTrue(color_bounds(tucked, (35, 80, 170)))
+        self.assertIsNotNone(ImageChops.difference(untucked, tucked).getbbox())
+
+    def test_open_button_down_shows_inner_top_and_trousers(self):
+        shirt = Image.new("RGBA", (100, 155), (35, 120, 75, 255))
+        inner_top = Image.new("RGBA", (80, 115), (225, 175, 55, 255))
+        trousers = Image.new("RGBA", (100, 180), (35, 80, 170, 255))
+
+        board = compose_board([
+            ("Tops", "Button-down shirt", shirt),
+            ("Tops", "Fitted inner top", inner_top),
+            ("Bottoms", "Wide-leg trousers", trousers),
+        ], variation="open")
+
+        shirt_box = color_bounds(board, (35, 120, 75))
+        center_x = (shirt_box[0] + shirt_box[2]) // 2
+        inner_box = color_bounds(board, (225, 175, 55))
+        self.assertTrue(
+            any(
+                pixel_matches(board, center_x, y, (225, 175, 55))
+                for y in range(max(shirt_box[1], inner_box[1]), min(shirt_box[3], inner_box[3]))
+            ),
+            "The inner top should remain visible through the open shirt front.",
+        )
+        self.assertTrue(color_bounds(board, (35, 80, 170)))
 
     def test_editorial_board_wears_layers_hijab_and_muffler_with_the_base_outfit(self):
         shirt = Image.new("RGBA", (60, 100), (0, 0, 0, 0))
@@ -199,6 +395,28 @@ class OutfitBoardTests(unittest.TestCase):
 
         self.assertEqual((210, 35, 52), board.getpixel((450, 500)))
         self.assertEqual((34, 78, 165), board.getpixel((450, 550)))
+
+    def test_regular_shirt_and_trousers_overlap_at_the_waist(self):
+        shirt = Image.new("RGBA", (70, 140), (210, 35, 52, 255))
+        trousers = Image.new("RGBA", (100, 180), (34, 78, 165, 255))
+
+        board = compose_board([
+            ("Tops", "Button-down shirt", shirt),
+            ("Bottoms", "Straight trousers", trousers),
+        ])
+
+        shirt_box = color_bounds(board, (210, 35, 52))
+        trouser_box = color_bounds(board, (34, 78, 165))
+        self.assertLess(
+            trouser_box[1],
+            shirt_box[3],
+            "The shirt hem and trouser waistband should overlap instead of leaving a gap.",
+        )
+        self.assertGreater(
+            trouser_box[3],
+            shirt_box[3],
+            "The trousers should remain visible below the shirt.",
+        )
 
     def test_styling_variations_reuse_the_same_pieces_and_change_the_composition(self):
         shirt = Image.new("RGBA", (100, 140), (0, 0, 0, 0))
