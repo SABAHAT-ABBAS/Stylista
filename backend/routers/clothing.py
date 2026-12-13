@@ -31,8 +31,12 @@ from schemas.clothing import (
     ClothingCategoryResponse,
     ClothingItemResponse,
     FavoriteStatusRequest,
+    LaundryStatusRequest,
+    SeasonSuggestionRequest,
+    SeasonSuggestionResponse,
 )
 from schemas.recommendation import AutoClothingResponse, AutoDetection
+from services.season import normalize_season, parse_season, suggest_season
 from security import get_current_user, get_db
 
 logger = logging.getLogger(__name__)
@@ -128,6 +132,8 @@ def _item_response(
         ),
         CreatedAt=item.CreatedAt,
         IsFavorite=item.IsFavorite,
+        Season=normalize_season(getattr(item, "Season", None)),
+        IsInLaundry=bool(getattr(item, "IsInLaundry", False)),
     )
 
 
@@ -242,6 +248,41 @@ def get_clothing_categories(
     return db.query(ClothingCategory).order_by(ClothingCategory.CategoryName).all()
 
 
+@router.post(
+    "/season-suggestion",
+    response_model=SeasonSuggestionResponse,
+)
+def get_season_suggestion(
+    payload: SeasonSuggestionRequest,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> SeasonSuggestionResponse:
+    del current_user
+    category_name = None
+    if payload.category_id is not None:
+        category_name = (
+            db.query(ClothingCategory.CategoryName)
+            .filter(ClothingCategory.CategoryId == payload.category_id)
+            .scalar()
+        )
+        if category_name is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Select a valid clothing category.",
+            )
+    suggestion = suggest_season(
+        item_name=payload.item_name,
+        color=payload.color,
+        style=payload.style,
+        category_name=category_name,
+    )
+    return SeasonSuggestionResponse(
+        season=suggestion.season,
+        reason=suggestion.reason,
+        needs_confirmation=suggestion.needs_confirmation,
+    )
+
+
 @router.get("", response_model=list[ClothingItemResponse])
 def get_clothing_items(
     request: Request,
@@ -277,6 +318,8 @@ def get_clothing_items(
             ),
             CreatedAt=item.CreatedAt,
             IsFavorite=item.IsFavorite,
+            Season=normalize_season(getattr(item, "Season", None)),
+            IsInLaundry=bool(getattr(item, "IsInLaundry", False)),
         )
         for item, category_name in items
     ]
@@ -295,11 +338,16 @@ async def create_clothing_item(
     item_name: Annotated[str | None, Form(max_length=100)] = None,
     color: Annotated[str | None, Form(max_length=50)] = None,
     style: Annotated[str | None, Form(max_length=50)] = None,
+    season: Annotated[str | None, Form()] = None,
     image: Annotated[UploadFile | None, File()] = None,
 ) -> ClothingItemResponse:
     cleaned_item_name = _clean_text(item_name, "Item name", 100)
     cleaned_color = _clean_text(color, "Color", 50)
     cleaned_style = _clean_text(style, "Style", 50)
+    try:
+        cleaned_season = parse_season(season)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     if (
         cleaned_item_name is None
         and cleaned_color is None
@@ -321,6 +369,14 @@ async def create_clothing_item(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Select a valid clothing category.",
         )
+    if season is None:
+        suggestion = suggest_season(
+            item_name=cleaned_item_name,
+            color=cleaned_color,
+            style=cleaned_style,
+            category_name=category.CategoryName,
+        )
+        cleaned_season = suggestion.season
 
     image_path = await _store_image(image)
     item = ClothingItem(
@@ -330,6 +386,7 @@ async def create_clothing_item(
         Color=cleaned_color,
         Style=cleaned_style,
         ImagePath=image_path,
+        Season=cleaned_season,
     )
     db.add(item)
     try:
@@ -357,6 +414,8 @@ async def create_clothing_item(
         ),
         CreatedAt=item.CreatedAt,
         IsFavorite=item.IsFavorite,
+        Season=normalize_season(getattr(item, "Season", None)),
+        IsInLaundry=bool(getattr(item, "IsInLaundry", False)),
     )
 
 
@@ -531,6 +590,13 @@ async def create_clothing_item_from_photo(
             Style=analysis["formality"][:50],
             ImagePath=image_path,
             ModelLabel=(analysis["model_label"] or None) and analysis["model_label"][:50],
+            Season=suggest_season(
+                item_name=analysis["item_name"],
+                color=analysis["color_name"],
+                style=analysis["formality"],
+                category_name=category.CategoryName,
+                model_label=analysis["model_label"],
+            ).season,
         )
         db.add(item)
         alternatives = []
@@ -588,6 +654,7 @@ async def update_clothing_item(
     item_name: Annotated[str | None, Form(max_length=100)] = None,
     color: Annotated[str | None, Form(max_length=50)] = None,
     style: Annotated[str | None, Form(max_length=50)] = None,
+    season: Annotated[str | None, Form()] = None,
     image: Annotated[UploadFile | None, File()] = None,
 ) -> ClothingItemResponse:
     item = _item_or_404(db, item_id, current_user.UserId)
@@ -602,11 +669,18 @@ async def update_clothing_item(
     cleaned_style = (
         _clean_text(style, "Style", 50) if style is not None else item.Style
     )
+    cleaned_season = None
+    if season is not None:
+        try:
+            cleaned_season = parse_season(season, required=True)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     if (
         category_id is None
         and item_name is None
         and color is None
         and style is None
+        and season is None
         and image is None
     ):
         raise HTTPException(
@@ -644,6 +718,8 @@ async def update_clothing_item(
             item.Color = cleaned_color
     if style is not None:
             item.Style = cleaned_style
+    if cleaned_season is not None:
+        item.Season = cleaned_season
 
     new_image_path = await _store_image(image)
     old_image_path = item.ImagePath
@@ -672,6 +748,21 @@ def update_clothing_favorite(
     item = _item_or_404(db, item_id, current_user.UserId)
     item.IsFavorite = payload.isFavorite
     _commit(db, "The favourite status could not be saved.")
+    db.refresh(item)
+    return _item_response(db, item, request)
+
+
+@router.patch("/{item_id}/laundry-status", response_model=ClothingItemResponse)
+def update_clothing_laundry_status(
+    item_id: int,
+    payload: LaundryStatusRequest,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> ClothingItemResponse:
+    item = _item_or_404(db, item_id, current_user.UserId)
+    item.IsInLaundry = payload.isInLaundry
+    _commit(db, "The laundry status could not be saved.")
     db.refresh(item)
     return _item_response(db, item, request)
 

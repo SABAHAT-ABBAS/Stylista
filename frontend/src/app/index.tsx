@@ -7,7 +7,9 @@ import {
   TouchableOpacity,
   StatusBar,
   Pressable,
+  ScrollView,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 
@@ -17,51 +19,61 @@ export default function WelcomeScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" />
-
-      <View style={styles.topSection}>
-        <Text style={styles.logo}>stylista.</Text>
-        <Text style={styles.tagline}>YOUR STYLE, REIMAGINED.</Text>
-      </View>
-
-      <View style={styles.heroSection}>
-        <Text style={styles.eyebrow}>
-          DISCOVER YOUR PERSONAL STYLE
-        </Text>
-
-        <Text style={styles.heading}>
-          Your wardrobe,{'\n'}
-          <Text style={styles.italic}>your world.</Text>
-        </Text>
-
-        <View style={styles.visual}>
-          <Text style={styles.visualEmoji}>👚</Text>
-          <Text style={styles.visualEmoji}>👖</Text>
-          <Text style={styles.visualEmoji}>👟</Text>
-          <Text style={styles.visualEmoji}>👜</Text>
+      <ScrollView
+        bounces={false}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+      >
+        <View style={styles.brandBlock}>
+          <Image
+            accessibilityLabel="Stylista logo"
+            source={require('@/assets/images/stylista-logo-transparent.png')}
+            style={styles.logoImage}
+            contentFit="contain"
+          />
+          <Text style={styles.tagline}>YOUR STYLE, REIMAGINED</Text>
         </View>
-      </View>
 
-      <View style={styles.bottomSection}>
-        <TouchableOpacity
-          style={styles.button}
-          onPress={() => router.push('/register')}
-        >
-          <Text style={styles.buttonText}>GET STARTED</Text>
-          <Text style={styles.arrow}>→</Text>
-        </TouchableOpacity>
+        <View style={styles.outfitCard}>
+          <Image
+            accessibilityLabel="A neutral and burgundy outfit flat lay"
+            source={require('@/assets/images/stylista-outfit.jpg')}
+            style={styles.outfitImage}
+            contentFit="fill"
+          />
+        </View>
 
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.push('/login')}
-          style={styles.loginButton}
-        >
-          <Text style={styles.loginText}>Already have an account? Log in</Text>
-        </Pressable>
+        <View style={styles.bottomSection}>
+          <Text style={styles.heading}>
+            Your Wardrobe,{'\n'}
+            <Text style={styles.italic}>Your World.</Text>
+          </Text>
 
-        <Text style={styles.footer}>
-          STYLE BEGINS WITH WHAT YOU HAVE.
-        </Text>
-      </View>
+          <TouchableOpacity
+            accessibilityRole="button"
+            activeOpacity={0.88}
+            style={styles.button}
+            onPress={() => router.push('/register')}
+          >
+            <Text style={styles.buttonText}>GET STARTED</Text>
+            <Text style={styles.arrow}>→</Text>
+          </TouchableOpacity>
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/login')}
+            style={styles.loginButton}
+          >
+            <Text style={styles.loginText}>
+              Already have an account? <Text style={styles.loginLink}>Log in</Text>
+            </Text>
+          </Pressable>
+
+          <Text style={styles.footer}>
+            STYLE BEGINS WITH WHAT YOU HAVE.
+          </Text>
+        </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
@@ -70,57 +82,63 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: authPalette.background,
-    paddingHorizontal: 28,
   },
-  topSection: {
-    paddingTop: 20,
+  scrollContent: {
+    flex: 1,
+    minHeight: 760,
   },
-  logo: {
-    fontSize: 32,
-    fontWeight: '600',
-    color: authPalette.charcoal,
-    letterSpacing: -1.5,
+  brandBlock: {
+    alignItems: 'center',
+    paddingTop: 0,
+  },
+  logoImage: {
+    height: 250,
+    width: 260,
+    transform: [{ translateY: -8 }],
   },
   tagline: {
-    fontSize: 13,
-    letterSpacing: 3,
     color: authPalette.sage,
-    marginTop: 5,
+    fontSize: 13,
+    fontWeight: '700',
+    letterSpacing: 3,
+    marginTop: -80,
   },
-  heroSection: {
-    flex: 1,
-    justifyContent: 'center',
+  outfitCard: {
+    alignSelf: 'center',
+    backgroundColor: authPalette.white,
+    borderRadius: 24,
+    height: 300,
+    marginTop: 18,
+    shadowColor: authPalette.coffee,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 8,
+    elevation: 5,
+    width: 260,
   },
-  eyebrow: {
-    fontSize: 12,
-    letterSpacing: 2,
-    color: authPalette.coffee,
-    marginBottom: 18,
+  outfitImage: {
+    height: '100%',
+    width: '100%',
+    borderRadius: 22,
   },
   heading: {
-    fontSize: 46,
-    lineHeight: 55,
-    fontWeight: '600',
-    color: authPalette.coffee,
+    color: authPalette.sage,
+    fontSize: 48,
+    lineHeight: 56,
+    fontWeight: '700',
+    letterSpacing: 0,
+    textAlign: 'left',
+    marginBottom: 20,
   },
   italic: {
-    color: authPalette.coffee,
-    fontStyle: 'italic',
-    fontWeight: '600',
-  },
-  visual: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    backgroundColor: authPalette.butter,
-    padding: 22,
-    borderRadius: 20,
-    marginTop: 30,
-  },
-  visualEmoji: {
-    fontSize: 35,
+    color: authPalette.sage,
+    fontStyle: 'normal',
+    fontWeight: '700',
   },
   bottomSection: {
-    paddingBottom: 35,
+    marginTop: 'auto',
+    paddingBottom: 18,
+    paddingHorizontal: 28,
   },
   button: {
     backgroundColor: authPalette.charcoal,
@@ -144,6 +162,10 @@ const styles = StyleSheet.create({
   loginText: {
     color: authPalette.muted,
     fontSize: 13,
+  },
+  loginLink: {
+    color: authPalette.charcoal,
+    fontWeight: '700',
   },
   arrow: {
     color: authPalette.white,

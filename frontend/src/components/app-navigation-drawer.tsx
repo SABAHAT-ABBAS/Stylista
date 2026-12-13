@@ -20,6 +20,7 @@ const NAVIGATION_ITEMS = [
   { label: 'My Outfits', path: '/outfits' },
   { label: 'Suggestions', path: '/suggestions' },
   { label: 'Inspiration', path: '/inspiration' },
+  { label: 'Outfit Planner', path: '/planner' },
 ] as const;
 
 export function AppNavigationDrawer() {
@@ -190,8 +191,9 @@ const styles = StyleSheet.create({
   },
   tagline: {
     color: authPalette.sage,
-    fontSize: 10,
-    letterSpacing: 1.2,
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 1,
     marginTop: 5,
   },
   closeButton: {

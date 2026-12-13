@@ -193,6 +193,14 @@ export default function OutfitDetailsScreen() {
               {outfit.PieceCount} {outfit.PieceCount === 1 ? 'piece' : 'pieces'} ·{' '}
               {createdDate}
             </Text>
+            {outfit.Items.some((item) => item.IsInLaundry) ? (
+              <View accessibilityRole="alert" style={styles.laundryWarning}>
+                <Text style={styles.laundryWarningText}>
+                  This saved outfit includes items currently In Laundry. Mark them
+                  Available in your wardrobe before wearing this look.
+                </Text>
+              </View>
+            ) : null}
 
             {notice ? (
               <AuthMessage message={notice} type="success" />
@@ -433,6 +441,19 @@ const styles = StyleSheet.create({
     color: authPalette.muted,
     fontSize: 12,
     marginTop: 7,
+  },
+  laundryWarning: {
+    backgroundColor: authPalette.warningBackground,
+    borderColor: authPalette.warning,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginTop: 14,
+    padding: 12,
+  },
+  laundryWarningText: {
+    color: authPalette.warning,
+    fontSize: 13,
+    lineHeight: 19,
   },
   previewSection: {
     marginTop: 22,

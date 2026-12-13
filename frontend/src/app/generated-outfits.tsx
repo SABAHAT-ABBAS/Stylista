@@ -89,7 +89,12 @@ export default function GeneratedOutfitsScreen() {
   const params = useLocalSearchParams<{
     itemIds?: string | string[];
     occasion?: string;
+    season?: string;
   }>();
+  const season =
+    params.season === 'summer' || params.season === 'winter'
+      ? params.season
+      : 'all_seasons';
   const carouselAvailableWidth = Math.max(0, screenWidth - 40);
   const carouselCardWidth = Math.min(
     OUTFIT_CAROUSEL_MAX_CARD_WIDTH,
@@ -161,6 +166,7 @@ export default function GeneratedOutfitsScreen() {
             selected_item_ids: requestedIds,
             occasion: activeOccasion,
             max_results: 8,
+            season,
           }),
         ]);
         setWardrobeItems(wardrobe);
@@ -192,7 +198,7 @@ export default function GeneratedOutfitsScreen() {
         setLoading(false);
       }
     },
-    [handleAuthError, requestedIds],
+    [handleAuthError, requestedIds, season],
   );
 
   useEffect(() => {
@@ -339,6 +345,7 @@ export default function GeneratedOutfitsScreen() {
         instruction,
         locked_item_ids: removeItemIds(card.lockedItemIds, card.removedItemIds),
         occasion,
+        season,
       });
 
       if (result.modified && result.outfit) {

@@ -377,6 +377,11 @@ export default function MyOutfitsScreen() {
                     <Text style={styles.occasion}>
                       {(outfit.Occasions ?? [outfit.Occasion]).join(' · ')}
                     </Text>
+                    {outfit.Items.some((item) => item.IsInLaundry) ? (
+                      <Text style={styles.laundryWarning}>
+                        WARNING: This outfit includes items currently In Laundry.
+                      </Text>
+                    ) : null}
                     {outfit.CreatedAt ? (
                       <Text style={styles.dateText}>
                         {new Date(outfit.CreatedAt).toLocaleDateString()}
@@ -822,6 +827,12 @@ const styles = StyleSheet.create({
     color: authPalette.coffee,
     fontSize: 11,
     marginTop: 4,
+  },
+  laundryWarning: {
+    color: authPalette.warning,
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 8,
   },
   dateText: {
     color: authPalette.muted,

@@ -2,6 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { File, Paths } from 'expo-file-system';
 import { useEffect, useRef, useState } from 'react';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import {
   ActivityIndicator,
   Alert,
@@ -37,7 +38,9 @@ import {
   getClothingImageUrl,
   getClothingItems,
   getCurrentUser,
+  getSeasonSuggestion,
   updateClothingFavorite,
+  updateClothingLaundryStatus,
   updateClothingItem,
   detectClothing,
   createClothingFromPhoto,
@@ -107,12 +110,17 @@ export default function WardrobeScreen() {
   const [itemName, setItemName] = useState('');
   const [color, setColor] = useState('');
   const [style, setStyle] = useState('');
+  const [season, setSeason] = useState<'summer' | 'winter' | 'all_seasons'>('all_seasons');
+  const [seasonWasManuallySelected, setSeasonWasManuallySelected] = useState(false);
+  const [seasonSuggestionReason, setSeasonSuggestionReason] = useState('');
+  const seasonSuggestionRequest = useRef(0);
   const [selectedImage, setSelectedImage] =
     useState<ClothingImageUpload | null>(null);
   const [editCategoryId, setEditCategoryId] = useState<number | null>(null);
   const [editItemName, setEditItemName] = useState('');
   const [editColor, setEditColor] = useState('');
   const [editStyle, setEditStyle] = useState('');
+  const [editSeason, setEditSeason] = useState<'summer' | 'winter' | 'all_seasons'>('all_seasons');
   const [editSelectedImage, setEditSelectedImage] =
     useState<ClothingImageUpload | null>(null);
   const [editSaving, setEditSaving] = useState(false);
@@ -126,13 +134,19 @@ export default function WardrobeScreen() {
   const [recentEditId, setRecentEditId] = useState<number | null>(null);
   const [recentEditName, setRecentEditName] = useState('');
   const [recentEditCategoryId, setRecentEditCategoryId] = useState<number | null>(null);
+  const [recentEditSeason, setRecentEditSeason] =
+    useState<'summer' | 'winter' | 'all_seasons'>('all_seasons');
   const [recentSavingIds, setRecentSavingIds] = useState<Set<number>>(
     () => new Set()
   );
   const [searchText, setSearchText] = useState('');
   const [filterCategoryId, setFilterCategoryId] = useState<number | null>(null);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [seasonFilter, setSeasonFilter] = useState<'all' | 'summer' | 'winter' | 'all_seasons'>('all');
   const [favoriteSavingIds, setFavoriteSavingIds] = useState<Set<number>>(
+    () => new Set()
+  );
+  const [laundrySavingIds, setLaundrySavingIds] = useState<Set<number>>(
     () => new Set()
   );
   const favoriteToastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
@@ -159,7 +173,45 @@ export default function WardrobeScreen() {
     favoritesOnly,
     searchText,
     sortOrder,
+    season: seasonFilter,
   });
+  useEffect(() => {
+    if (!token || !showManualForm || seasonWasManuallySelected) {
+      return;
+    }
+    const requestId = seasonSuggestionRequest.current + 1;
+    seasonSuggestionRequest.current = requestId;
+    const timeout = setTimeout(() => {
+      void getSeasonSuggestion(token, {
+        category_id: categoryId ?? undefined,
+        item_name: itemName,
+        color,
+        style,
+      }).then((suggestion) => {
+        if (seasonSuggestionRequest.current !== requestId) return;
+        setSeason(suggestion.season);
+        setSeasonSuggestionReason(suggestion.reason);
+      }).catch((suggestionError: unknown) => {
+        if (seasonSuggestionRequest.current === requestId) {
+          setError(getApiErrorMessage(suggestionError));
+        }
+      });
+    }, 300);
+    return () => {
+      clearTimeout(timeout);
+      if (seasonSuggestionRequest.current === requestId) {
+        seasonSuggestionRequest.current += 1;
+      }
+    };
+  }, [
+    categoryId,
+    color,
+    itemName,
+    seasonWasManuallySelected,
+    showManualForm,
+    style,
+    token,
+  ]);
   useEffect(() => {
     if (!editItemId || loading) {
       return;
@@ -568,12 +620,14 @@ export default function WardrobeScreen() {
     setRecentEditId(item.ItemId);
     setRecentEditName(item.ItemName ?? '');
     setRecentEditCategoryId(item.CategoryId);
+    setRecentEditSeason(item.Season ?? 'all_seasons');
   }
 
   function cancelRecentEditing(): void {
     setRecentEditId(null);
     setRecentEditName('');
     setRecentEditCategoryId(null);
+    setRecentEditSeason('all_seasons');
   }
 
   async function confirmRecentItem(item: ClothingItem): Promise<void> {
@@ -587,6 +641,7 @@ export default function WardrobeScreen() {
       ? recentEditName.trim()
       : (item.ItemName ?? '').trim();
     const categoryId = isEditing ? recentEditCategoryId : item.CategoryId;
+    const itemSeason = isEditing ? recentEditSeason : item.Season;
 
     if (!trimmedName) {
       setError('Add a name before confirming this item.');
@@ -604,6 +659,7 @@ export default function WardrobeScreen() {
         itemName: trimmedName,
         color: item.Color ?? '',
         style: item.Style ?? '',
+        season: itemSeason ?? 'all_seasons',
       });
       setRecentAdds((current) =>
         current.filter((entry) => entry.item.ItemId !== item.ItemId)
@@ -635,6 +691,9 @@ export default function WardrobeScreen() {
     setColor('');
     setStyle('');
     setSelectedImage(null);
+    setSeason('all_seasons');
+    setSeasonWasManuallySelected(false);
+    setSeasonSuggestionReason('');
   }
 
   async function handleSave(): Promise<void> {
@@ -665,6 +724,7 @@ export default function WardrobeScreen() {
         itemName: trimmedItemName,
         color: trimmedColor,
         style: trimmedStyle,
+        season,
       };
 
       await createClothingItem(token, payload, selectedImage);
@@ -689,6 +749,7 @@ export default function WardrobeScreen() {
     setEditColor('');
     setEditStyle('');
     setEditSelectedImage(null);
+    setEditSeason('all_seasons');
     setEditSaving(false);
   }
 
@@ -724,6 +785,7 @@ export default function WardrobeScreen() {
           itemName: trimmedItemName,
           color: trimmedColor,
           style: trimmedStyle,
+          season: editSeason,
         },
         editSelectedImage
       );
@@ -827,6 +889,57 @@ export default function WardrobeScreen() {
     }
   }
 
+  async function toggleLaundryStatus(item: ClothingItem): Promise<void> {
+    if (!token) {
+      router.replace('/login');
+      return;
+    }
+    if (laundrySavingIds.has(item.ItemId)) return;
+
+    const nextIsInLaundry = !item.IsInLaundry;
+    setLaundrySavingIds((current) => new Set(current).add(item.ItemId));
+    setError('');
+    setFeedback('');
+    try {
+      const updatedItem = await updateClothingLaundryStatus(
+        token,
+        item.ItemId,
+        nextIsInLaundry,
+      );
+      setItems((current) =>
+        current.map((currentItem) =>
+          currentItem.ItemId === updatedItem.ItemId ? updatedItem : currentItem
+        )
+      );
+      if (nextIsInLaundry) {
+        setSelectedItemIds((current) => {
+          const next = new Set(current);
+          next.delete(item.ItemId);
+          return next;
+        });
+      }
+      setFeedback(
+        nextIsInLaundry
+          ? `${item.ItemName || item.CategoryName} moved to Laundry.`
+          : `${item.ItemName || item.CategoryName} is Available again.`,
+      );
+      setFeedbackType('success');
+    } catch (laundryError) {
+      if (laundryError instanceof ApiError && laundryError.status === 401) {
+        await clearAuthToken();
+        router.replace('/login');
+        return;
+      }
+      setError(getApiErrorMessage(laundryError));
+    } finally {
+      setLaundrySavingIds((current) => {
+        const next = new Set(current);
+        next.delete(item.ItemId);
+        return next;
+      });
+    }
+  }
+
   async function performDelete(item: ClothingItem): Promise<void> {
     if (!token) {
       router.replace('/login');
@@ -878,6 +991,7 @@ export default function WardrobeScreen() {
   }
 
   function handleItemLongPress(itemId: number): void {
+    if (items.find((item) => item.ItemId === itemId)?.IsInLaundry) return;
     suppressNextPressRef.current = itemId;
     if (Platform.OS !== 'web') {
       try {
@@ -931,6 +1045,7 @@ export default function WardrobeScreen() {
   }
 
   function toggleSelection(itemId: number): void {
+    if (items.find((item) => item.ItemId === itemId)?.IsInLaundry) return;
     setSelectedItemIds((current) => {
       const next = new Set(current);
       if (next.has(itemId)) {
@@ -943,7 +1058,9 @@ export default function WardrobeScreen() {
   }
 
   function toggleSelectAllVisible(): void {
-    const visibleIds = visibleItems.map((item) => item.ItemId);
+    const visibleIds = visibleItems
+      .filter((item) => !item.IsInLaundry)
+      .map((item) => item.ItemId);
     const allVisibleSelected =
       visibleIds.length > 0 &&
       visibleIds.every((itemId) => selectedItemIds.has(itemId));
@@ -1055,6 +1172,7 @@ export default function WardrobeScreen() {
     setSearchText('');
     setFilterCategoryId(null);
     setFavoritesOnly(false);
+    setSeasonFilter('all');
   }
 
   function startEditing(item: ClothingItem): void {
@@ -1064,6 +1182,7 @@ export default function WardrobeScreen() {
     setEditColor(item.Color ?? '');
     setEditStyle(item.Style ?? '');
     setEditSelectedImage(null);
+    setEditSeason(item.Season ?? 'all_seasons');
     setFeedback('');
   }
 
@@ -1276,6 +1395,34 @@ export default function WardrobeScreen() {
                             </Pressable>
                           ))}
                         </View>
+                        <Text style={styles.fieldLabel}>SEASON</Text>
+                        <View style={styles.recentCategoryList}>
+                          {([
+                            ['summer', 'Summer'],
+                            ['winter', 'Winter'],
+                            ['all_seasons', 'All Seasons'],
+                          ] as const).map(([value, label]) => (
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: recentEditSeason === value }}
+                              key={value}
+                              onPress={() => setRecentEditSeason(value)}
+                              style={[
+                                styles.categoryButton,
+                                recentEditSeason === value && styles.categoryButtonSelected,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.categoryText,
+                                  recentEditSeason === value && styles.categoryTextSelected,
+                                ]}
+                              >
+                                {label}
+                              </Text>
+                            </Pressable>
+                          ))}
+                        </View>
                       </View>
                     ) : (
                       <>
@@ -1283,6 +1430,18 @@ export default function WardrobeScreen() {
                         <Text style={styles.autoMeta}>
                           {item.CategoryName} · {item.Color} · {item.Style}
                         </Text>
+                        <View style={styles.autoSeasonRow}>
+                          <Text style={styles.autoSeasonLabel}>SUGGESTED SEASON</Text>
+                          <View style={styles.autoSeasonBadge}>
+                            <Text style={styles.autoSeasonText}>
+                              {item.Season === 'summer'
+                                ? 'Summer'
+                                : item.Season === 'winter'
+                                  ? 'Winter'
+                                  : 'All Seasons'}
+                            </Text>
+                          </View>
+                        </View>
                       </>
                     )}
                     {detection.needs_review ? (
@@ -1512,6 +1671,29 @@ export default function WardrobeScreen() {
                 value={style}
               />
 
+              <Text style={styles.fieldLabel}>SEASON</Text>
+              {seasonSuggestionReason ? (
+                <Text style={styles.autoHint}>{seasonSuggestionReason}</Text>
+              ) : null}
+              <View style={styles.categoryList}>
+                {([
+                  ['summer', 'Summer'],
+                  ['winter', 'Winter'],
+                  ['all_seasons', 'All Seasons'],
+                ] as const).map(([value, label]) => (
+                  <Pressable
+                    key={value}
+                    onPress={() => {
+                      setSeasonWasManuallySelected(true);
+                      setSeason(value);
+                    }}
+                    style={[styles.categoryButton, season === value && styles.categoryButtonSelected]}
+                  >
+                    <Text style={[styles.categoryText, season === value && styles.categoryTextSelected]}>{label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+
               {selectedImage ? (
                 <Image
                   accessibilityLabel="New clothing item image preview"
@@ -1545,6 +1727,23 @@ export default function WardrobeScreen() {
               </Pressable>
             </View>
             ) : null}
+
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryList}>
+              {([
+                ['all', 'All'],
+                ['summer', 'Summer'],
+                ['winter', 'Winter'],
+                ['all_seasons', 'All Seasons'],
+              ] as const).map(([value, label]) => (
+                <Pressable
+                  key={value}
+                  onPress={() => setSeasonFilter(value)}
+                  style={[styles.categoryButton, seasonFilter === value && styles.categoryButtonSelected]}
+                >
+                  <Text style={[styles.categoryText, seasonFilter === value && styles.categoryTextSelected]}>{label}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
 
             <View style={styles.itemsHeader}>
               <View style={styles.piecesTitle}>
@@ -1685,8 +1884,11 @@ export default function WardrobeScreen() {
                         }
                         accessibilityRole={selectionMode ? 'checkbox' : 'button'}
                         accessibilityState={
-                          selectionMode ? { checked: selected } : undefined
+                          selectionMode
+                            ? { checked: selected, disabled: item.IsInLaundry }
+                            : undefined
                         }
+                        disabled={selectionMode && item.IsInLaundry}
                         delayLongPress={LONG_PRESS_DELAY_MS}
                         onLongPress={() => handleItemLongPress(item.ItemId)}
                         onPress={() => handleItemPress(item.ItemId)}
@@ -1766,12 +1968,65 @@ export default function WardrobeScreen() {
                                 .join(' · ')}
                             </Text>
                           ) : null}
+                          <Text style={styles.itemAttributes}>
+                            {(item.Season ?? 'all_seasons') === 'all_seasons'
+                              ? 'All Seasons'
+                              : (item.Season === 'summer' ? 'Summer' : 'Winter')}
+                          </Text>
+                          {item.IsInLaundry ? (
+                            <Text style={styles.laundryBadge}>IN LAUNDRY</Text>
+                          ) : null}
                           <Text style={styles.viewDetailsText}>
                             VIEW DETAILS
                           </Text>
                         </View>
                       </Pressable>
                       <View style={styles.cardActions}>
+                        <Pressable
+                          accessibilityHint={
+                            item.IsInLaundry
+                              ? 'Tap to mark this item Available again.'
+                              : 'Tap to move this item into Laundry.'
+                          }
+                          accessibilityLabel={
+                            item.IsInLaundry
+                              ? `Mark ${item.ItemName || item.CategoryName} Available`
+                              : `Move ${item.ItemName || item.CategoryName} to Laundry`
+                          }
+                          accessibilityRole="button"
+                          accessibilityState={{
+                            checked: item.IsInLaundry,
+                            disabled: laundrySavingIds.has(item.ItemId),
+                          }}
+                          disabled={laundrySavingIds.has(item.ItemId)}
+                          hitSlop={8}
+                          onPress={() => void toggleLaundryStatus(item)}
+                          style={[
+                            styles.laundryButton,
+                            item.IsInLaundry && styles.laundryButtonActive,
+                          ]}
+                        >
+                          {laundrySavingIds.has(item.ItemId) ? (
+                            <ActivityIndicator
+                              color={authPalette.coffee}
+                              size="small"
+                            />
+                          ) : (
+                            <MaterialCommunityIcons
+                              color={
+                                item.IsInLaundry
+                                  ? authPalette.coffee
+                                  : authPalette.muted
+                              }
+                              name={
+                                item.IsInLaundry
+                                  ? 'basket'
+                                  : 'basket-outline'
+                              }
+                              size={21}
+                            />
+                          )}
+                        </Pressable>
                         <Pressable
                           accessibilityRole="button"
                           onPress={() => startEditing(item)}
@@ -2044,6 +2299,22 @@ export default function WardrobeScreen() {
                       style={styles.input}
                       value={editStyle}
                     />
+                    <Text style={styles.fieldLabel}>SEASON</Text>
+                    <View style={styles.categoryList}>
+                      {([
+                        ['summer', 'Summer'],
+                        ['winter', 'Winter'],
+                        ['all_seasons', 'All Seasons'],
+                      ] as const).map(([value, label]) => (
+                        <Pressable
+                          key={value}
+                          onPress={() => setEditSeason(value)}
+                          style={[styles.categoryButton, editSeason === value && styles.categoryButtonSelected]}
+                        >
+                          <Text style={[styles.categoryText, editSeason === value && styles.categoryTextSelected]}>{label}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
                     <Pressable
                       accessibilityRole="button"
                       disabled={editSaving || categories.length === 0}
@@ -2320,6 +2591,31 @@ const styles = StyleSheet.create({
   autoInfo: { flex: 1, gap: 3 },
   autoName: { fontSize: 15, fontWeight: '700', color: authPalette.charcoal },
   autoMeta: { fontSize: 12, color: authPalette.muted, textTransform: 'capitalize' },
+  autoSeasonRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 4,
+  },
+  autoSeasonLabel: {
+    color: authPalette.muted,
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+  },
+  autoSeasonBadge: {
+    backgroundColor: authPalette.softSurface,
+    borderColor: authPalette.border,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  autoSeasonText: {
+    color: authPalette.coffee,
+    fontSize: 12,
+    fontWeight: '700',
+  },
   autoQuestion: { fontSize: 12, color: authPalette.coffee, fontWeight: '700' },
   autoChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
   manualToggle: { alignSelf: 'center', paddingVertical: 10, marginTop: 6 },
@@ -3011,6 +3307,19 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 5,
   },
+  laundryBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: authPalette.butter,
+    borderRadius: 6,
+    color: authPalette.coffee,
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    marginTop: 8,
+    overflow: 'hidden',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
   cardActions: {
     alignItems: 'center',
     flexDirection: 'row',
@@ -3018,6 +3327,20 @@ const styles = StyleSheet.create({
     gap: 8,
     justifyContent: 'flex-end',
     marginTop: 10,
+  },
+  laundryButton: {
+    alignItems: 'center',
+    borderColor: authPalette.border,
+    borderRadius: 7,
+    borderWidth: 1,
+    height: 34,
+    justifyContent: 'center',
+    minWidth: 38,
+    paddingHorizontal: 7,
+  },
+  laundryButtonActive: {
+    backgroundColor: authPalette.butter,
+    borderColor: authPalette.sage,
   },
   favoriteActionColumn: {
     alignItems: 'flex-end',

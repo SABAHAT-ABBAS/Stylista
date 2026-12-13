@@ -178,6 +178,7 @@ class GenerateOutfitsRequest(BaseModel):
     selected_item_ids: list[int] = Field(min_length=1, max_length=30)
     occasion: str | None = Field(default=None, max_length=50)
     max_results: int = Field(default=6, ge=1, le=20)
+    season: str = Field(default="all_seasons", max_length=20)
 
     @field_validator("occasion")
     @classmethod
@@ -220,6 +221,7 @@ class OutfitAIEditRequest(BaseModel):
     instruction: str = Field(min_length=2, max_length=500)
     locked_item_ids: list[int] = Field(default_factory=list, max_length=20)
     occasion: str | None = Field(default=None, max_length=50)
+    season: str = Field(default="all_seasons", max_length=20)
 
     @field_validator("instruction")
     @classmethod

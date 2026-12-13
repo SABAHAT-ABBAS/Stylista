@@ -11,6 +11,11 @@ from sqlalchemy.orm import Session
 
 from models.clothing import ClothingCategory, ClothingItem
 from models.outfit import Outfit, outfit_items, outfit_occasions
+from models.planner import (
+    OutfitDateAssignment,
+    OutfitSituation,
+    OutfitWeekdayPreference,
+)
 from models.user import User
 from schemas.clothing import ClothingItemResponse
 from schemas.outfit import (
@@ -28,6 +33,7 @@ from schemas.outfit import (
 )
 from security import get_current_user, get_db
 from ml_gate import gated
+from services.season import item_is_eligible, normalize_season, parse_season, shortage_message
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/outfits", tags=["Outfits"])
@@ -101,6 +107,8 @@ def _item_response(
         ),
         CreatedAt=item.CreatedAt,
         IsFavorite=item.IsFavorite,
+        Season=normalize_season(getattr(item, "Season", None)),
+        IsInLaundry=bool(getattr(item, "IsInLaundry", False)),
     )
 
 
@@ -324,7 +332,12 @@ def generate_outfits_for_selection(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> GenerateOutfitsResponse:
     selected_ids = list(dict.fromkeys(payload.selected_item_ids))
-    _owned_items(db, selected_ids, current_user.UserId)
+    selected_items = _owned_items(db, selected_ids, current_user.UserId)
+    if any(getattr(item, "IsInLaundry", False) for item in selected_items):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Items currently in Laundry cannot be used to generate outfits.",
+        )
 
     from routers.recommendations import (
         _feedback_profile,
@@ -335,6 +348,43 @@ def generate_outfits_for_selection(
 
     rows = _user_items(db, current_user.UserId)
     rows_by_id = {item.ItemId: (item, cat_name) for item, cat_name in rows}
+    laundry_skipped = [
+        row[0].ItemId for row in rows
+        if getattr(row[0], "IsInLaundry", False)
+    ]
+    try:
+        season = parse_season(payload.season)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    eligible_rows = [
+        row for row in rows
+        if not getattr(row[0], "IsInLaundry", False)
+        and item_is_eligible(getattr(row[0], "Season", None), season)
+    ]
+    season_skipped = [
+        row[0].ItemId for row in rows
+        if not getattr(row[0], "IsInLaundry", False)
+        and not item_is_eligible(getattr(row[0], "Season", None), season)
+    ]
+    unsuitable_selected = [
+        item_id for item_id in selected_ids
+        if item_id in season_skipped
+    ]
+    if unsuitable_selected:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="One or more manually selected items do not match the selected season.",
+        )
+    if not eligible_rows:
+        return GenerateOutfitsResponse(
+            outfits=[],
+            selected_item_ids=[],
+            message=shortage_message(season, 0),
+            missing_categories=[],
+            candidates_checked=0,
+            skipped_item_ids=list(dict.fromkeys([*laundry_skipped, *season_skipped])),
+            occasion=payload.occasion,
+        )
 
     try:
         from inference.clip_inference import ClipInferenceError, extract_text_embeddings
@@ -342,7 +392,8 @@ def generate_outfits_for_selection(
         from inference.outfit_generator import generate_outfits_from_selection
         from inference.predictor import PredictionError, predict
 
-        wardrobe_items, skipped = _wardrobe_items(rows)
+        wardrobe_items, photo_skipped = _wardrobe_items(eligible_rows)
+        skipped = list(dict.fromkeys([*laundry_skipped, *season_skipped, *photo_skipped]))
         missing_photo_selected = [i for i in selected_ids if i in skipped]
         if len(missing_photo_selected) == len(selected_ids):
             raise HTTPException(
@@ -388,7 +439,16 @@ def ai_edit_outfit(
 ) -> OutfitAIEditResponse:
     current_ids = list(dict.fromkeys(payload.current_item_ids))
     locked_ids = list(dict.fromkeys(payload.locked_item_ids))
-    _owned_items(db, list(dict.fromkeys([*current_ids, *locked_ids])), current_user.UserId)
+    requested_items = _owned_items(
+        db,
+        list(dict.fromkeys([*current_ids, *locked_ids])),
+        current_user.UserId,
+    )
+    if any(getattr(item, "IsInLaundry", False) for item in requested_items):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Items currently in Laundry cannot be used to edit an outfit.",
+        )
 
     from routers.recommendations import (
         _feedback_profile,
@@ -399,6 +459,41 @@ def ai_edit_outfit(
 
     rows = _user_items(db, current_user.UserId)
     rows_by_id = {item.ItemId: (item, cat_name) for item, cat_name in rows}
+    try:
+        season = parse_season(payload.season)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    eligible_rows = [
+        row for row in rows
+        if not getattr(row[0], "IsInLaundry", False)
+        and item_is_eligible(getattr(row[0], "Season", None), season)
+    ]
+    season_skipped = [
+        row[0].ItemId for row in rows
+        if not getattr(row[0], "IsInLaundry", False)
+        and not item_is_eligible(getattr(row[0], "Season", None), season)
+    ]
+    if any(item_id in season_skipped for item_id in [*current_ids, *locked_ids]):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="This outfit contains items that do not match the selected season.",
+        )
+    if not eligible_rows:
+        return OutfitAIEditResponse(
+            modified=False,
+            status="no_match",
+            message=(
+                "All clothing items are currently In Laundry. Mark items Available "
+                "before editing this outfit."
+                if rows and all(getattr(row[0], "IsInLaundry", False) for row in rows)
+                else shortage_message(season, 0)
+            ),
+            intent="season",
+            outfit=None,
+            added_item_ids=[],
+            removed_item_ids=[],
+            preserved_item_ids=[],
+        )
 
     try:
         from inference.clip_inference import ClipInferenceError
@@ -406,7 +501,8 @@ def ai_edit_outfit(
         from inference.outfit_editor import edit_outfit_with_instruction
         from inference.predictor import PredictionError, predict
 
-        wardrobe_items, skipped = _wardrobe_items(rows)
+        wardrobe_items, photo_skipped = _wardrobe_items(eligible_rows)
+        skipped = list(dict.fromkeys([*season_skipped, *photo_skipped]))
         if any(item_id in skipped for item_id in current_ids):
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -575,6 +671,18 @@ def delete_outfit(
 ) -> None:
     outfit = _outfit_or_404(db, outfit_id, current_user.UserId)
     try:
+        db.query(OutfitDateAssignment).filter(
+            OutfitDateAssignment.OutfitId == outfit.OutfitId,
+            OutfitDateAssignment.UserId == outfit.UserId,
+        ).delete(synchronize_session=False)
+        db.query(OutfitWeekdayPreference).filter(
+            OutfitWeekdayPreference.OutfitId == outfit.OutfitId,
+            OutfitWeekdayPreference.UserId == outfit.UserId,
+        ).delete(synchronize_session=False)
+        db.query(OutfitSituation).filter(
+            OutfitSituation.OutfitId == outfit.OutfitId,
+            OutfitSituation.UserId == outfit.UserId,
+        ).delete(synchronize_session=False)
         db.execute(
             delete(outfit_occasions).where(
                 outfit_occasions.c.OutfitId == outfit.OutfitId

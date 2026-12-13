@@ -57,6 +57,20 @@ def ensure_columns(engine) -> None:
             "IF COL_LENGTH('dbo.OutfitFeedback', 'Style') IS NULL "
             "ALTER TABLE dbo.OutfitFeedback ADD Style nvarchar(20) NULL"
         ))
+        conn.execute(text(
+            "IF COL_LENGTH('dbo.ClothingItems', 'Season') IS NULL "
+            "ALTER TABLE dbo.ClothingItems ADD Season nvarchar(20) NOT NULL "
+            "CONSTRAINT DF_ClothingItems_Season DEFAULT N'all_seasons'"
+        ))
+        conn.execute(text(
+            "UPDATE dbo.ClothingItems SET Season = N'all_seasons' "
+            "WHERE Season IS NULL OR LTRIM(RTRIM(Season)) = N''"
+        ))
+        conn.execute(text(
+            "IF COL_LENGTH('dbo.ClothingItems', 'IsInLaundry') IS NULL "
+            "ALTER TABLE dbo.ClothingItems ADD IsInLaundry bit NOT NULL "
+            "CONSTRAINT DF_ClothingItems_IsInLaundry DEFAULT (0) WITH VALUES"
+        ))
 
 
 def create_tables_and_seed() -> None:
@@ -65,6 +79,7 @@ def create_tables_and_seed() -> None:
     import models.clothing  # noqa: F401
     import models.outfit  # noqa: F401
     import models.feedback  # noqa: F401
+    import models.planner  # noqa: F401
     from models.clothing import ClothingCategory
     from sqlalchemy.orm import Session
 

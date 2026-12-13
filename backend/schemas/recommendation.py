@@ -12,6 +12,7 @@ class RecentlyShownOutfit(BaseModel):
 
 
 class RecommendationRequest(BaseModel):
+    season: str = Field(default="all_seasons", max_length=20)
     # Built-in occasions or the user's own (e.g. "Mehndi", "Gym").
     occasion: str | None = Field(default=None, max_length=50)
 

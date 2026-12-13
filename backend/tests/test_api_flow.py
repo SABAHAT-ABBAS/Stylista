@@ -34,6 +34,7 @@ import database  # noqa: E402
 import models.clothing  # noqa: E402,F401
 import models.feedback  # noqa: E402,F401
 import models.outfit  # noqa: E402,F401
+import models.planner  # noqa: E402,F401
 import models.user  # noqa: E402,F401
 from models.clothing import ClothingCategory  # noqa: E402
 from models.feedback import (  # noqa: E402
@@ -236,6 +237,107 @@ class ApiFlowTests(unittest.TestCase):
 
         self.assertEqual(204, self.client.delete(f"/clothing/{item_id}", headers=self.alice).status_code)
         self.assertEqual(404, self.client.get(f"/clothing/{item_id}", headers=self.alice).status_code)
+
+    def test_laundry_status_persistence_privacy_and_recommendation_exclusion(self):
+        headers = self._register(
+            "Laundry Test",
+            f"laundry-{os.getpid()}@example.com",
+        )
+        item_id = self._add(headers, "Tops", (40, 100, 160), "Laundry Shirt")
+        initial = self.client.get(f"/clothing/{item_id}", headers=headers)
+        self.assertEqual(200, initial.status_code)
+        self.assertFalse(initial.json()["IsInLaundry"])
+
+        marked = self.client.patch(
+            f"/clothing/{item_id}/laundry-status",
+            headers=headers,
+            json={"isInLaundry": True},
+        )
+        self.assertEqual(200, marked.status_code, marked.text)
+        self.assertTrue(marked.json()["IsInLaundry"])
+        self.assertEqual(
+            404,
+            self.client.patch(
+                f"/clothing/{item_id}/laundry-status",
+                headers=self.bob,
+                json={"isInLaundry": False},
+            ).status_code,
+        )
+
+        saved = self.client.post(
+            "/outfits/",
+            headers=headers,
+            json={
+                "outfit_name": "Laundry warning test",
+                "occasions": ["Casual"],
+                "description": "",
+                "is_favorite": False,
+                "item_ids": [item_id],
+            },
+        )
+        self.assertEqual(201, saved.status_code, saved.text)
+        self.assertTrue(saved.json()["Items"][0]["IsInLaundry"])
+        assignment = self.client.put(
+            "/planner/dates/2026-12-13",
+            headers=headers,
+            json={"outfit_id": saved.json()["OutfitId"]},
+        )
+        self.assertEqual(200, assignment.status_code, assignment.text)
+
+        recommendations = self.client.post(
+            "/recommendations",
+            headers=headers,
+            json={},
+        )
+        self.assertEqual(200, recommendations.status_code, recommendations.text)
+        self.assertEqual([], recommendations.json()["recommendations"])
+        self.assertIn(item_id, recommendations.json()["skipped_item_ids"])
+        stylist = self.client.post(
+            "/assistant/style",
+            headers=headers,
+            json={"text": "Casual outfit"},
+        )
+        self.assertEqual(200, stylist.status_code, stylist.text)
+        self.assertEqual([], stylist.json()["recommendations"])
+        inspiration = self.client.post(
+            "/recommendations/inspiration",
+            headers=headers,
+            files={"image": ("inspiration.png", _png((120, 80, 40)), "image/png")},
+        )
+        self.assertEqual(200, inspiration.status_code, inspiration.text)
+        self.assertIn("In Laundry", inspiration.json()["message"])
+
+        generated = self.client.post(
+            "/outfits/generate",
+            headers=headers,
+            json={"selected_item_ids": [item_id]},
+        )
+        self.assertEqual(422, generated.status_code)
+        self.assertIn("in Laundry", generated.json()["detail"])
+        ai_edit = self.client.post(
+            "/outfits/ai-edit",
+            headers=headers,
+            json={
+                "current_item_ids": [item_id],
+                "instruction": "Make it more formal",
+            },
+        )
+        self.assertEqual(422, ai_edit.status_code)
+        self.assertIn("in Laundry", ai_edit.json()["detail"])
+
+        available = self.client.patch(
+            f"/clothing/{item_id}/laundry-status",
+            headers=headers,
+            json={"isInLaundry": False},
+        )
+        self.assertEqual(200, available.status_code, available.text)
+        self.assertFalse(available.json()["IsInLaundry"])
+        saved_again = self.client.get(
+            f"/outfits/{saved.json()['OutfitId']}",
+            headers=headers,
+        )
+        self.assertEqual(200, saved_again.status_code, saved_again.text)
+        self.assertFalse(saved_again.json()["Items"][0]["IsInLaundry"])
 
     def test_cutout_endpoint_replaces_opaque_cached_image(self):
         import routers.clothing as clothing_router
@@ -1705,6 +1807,98 @@ class ApiFlowTests(unittest.TestCase):
         )
         self.assertEqual(200, disliked.status_code, disliked.text)
         self.assertFalse(disliked.json()["liked"])
+
+    def test_coat_suggestion_and_manual_season_override(self):
+        created = self.client.post(
+            "/clothing",
+            headers=self.alice,
+            data={
+                "category_id": str(self.category_ids["Outerwear"]),
+                "item_name": "Lightweight cotton coat",
+            },
+        )
+        self.assertEqual(201, created.status_code, created.text)
+        item = created.json()
+        self.assertEqual("winter", item["Season"])
+
+        suggestion = self.client.post(
+            "/clothing/season-suggestion",
+            headers=self.alice,
+            json={
+                "category_id": self.category_ids["Outerwear"],
+                "item_name": "Coat",
+            },
+        )
+        self.assertEqual(200, suggestion.status_code, suggestion.text)
+        self.assertEqual("winter", suggestion.json()["season"])
+
+        updated = self.client.put(
+            f"/clothing/{item['ItemId']}",
+            headers=self.alice,
+            data={"season": "summer"},
+        )
+        self.assertEqual(200, updated.status_code, updated.text)
+        self.assertEqual("summer", updated.json()["Season"])
+
+    def test_planner_date_assignment_update_delete_and_user_isolation(self):
+        def create_outfit(headers, name):
+            item_response = self.client.post(
+                "/clothing",
+                headers=headers,
+                data={
+                    "category_id": str(self.category_ids["Tops"]),
+                    "item_name": name,
+                },
+            )
+            self.assertEqual(201, item_response.status_code, item_response.text)
+            saved = self.client.post(
+                "/outfits/",
+                headers=headers,
+                json={
+                    "outfit_name": name,
+                    "occasions": ["Casual"],
+                    "item_ids": [item_response.json()["ItemId"]],
+                },
+            )
+            self.assertEqual(201, saved.status_code, saved.text)
+            return saved.json()["OutfitId"]
+
+        first_outfit = create_outfit(self.alice, "First planner look")
+        replacement_outfit = create_outfit(self.alice, "Second planner look")
+        date_path = "/planner/dates/2026-12-20"
+
+        assigned = self.client.put(
+            date_path,
+            headers=self.alice,
+            json={"outfit_id": first_outfit},
+        )
+        self.assertEqual(200, assigned.status_code, assigned.text)
+        self.assertEqual(first_outfit, assigned.json()["OutfitId"])
+        self.assertEqual(
+            "2026-12-20",
+            assigned.json()["AssignedDate"],
+        )
+
+        replaced = self.client.put(
+            date_path,
+            headers=self.alice,
+            json={"outfit_id": replacement_outfit},
+        )
+        self.assertEqual(200, replaced.status_code, replaced.text)
+        self.assertEqual(assigned.json()["AssignmentId"], replaced.json()["AssignmentId"])
+        self.assertEqual(replacement_outfit, replaced.json()["OutfitId"])
+
+        forbidden = self.client.put(
+            date_path,
+            headers=self.bob,
+            json={"outfit_id": replacement_outfit},
+        )
+        self.assertEqual(404, forbidden.status_code)
+        self.assertEqual([], self.client.get("/planner/dates", headers=self.bob).json())
+
+        removed = self.client.delete(date_path, headers=self.alice)
+        self.assertEqual(204, removed.status_code)
+        self.assertEqual([], self.client.get("/planner/dates", headers=self.alice).json())
 
 
 if __name__ == "__main__":

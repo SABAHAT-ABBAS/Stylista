@@ -33,6 +33,7 @@ from schemas.recommendation import (
 )
 from security import get_current_user, get_db
 from ml_gate import file_digest, gated
+from services.season import item_is_eligible, parse_season, shortage_message
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Recommendations"])
@@ -87,6 +88,15 @@ def _user_items(db: Session, user_id: int) -> list[tuple[ClothingItem, str]]:
         .order_by(ClothingItem.ItemId)
         .all()
     )
+
+
+def _available_user_items(
+    rows: list[tuple[ClothingItem, str]],
+) -> list[tuple[ClothingItem, str]]:
+    return [
+        row for row in rows
+        if not getattr(row[0], "IsInLaundry", False)
+    ]
 
 
 def _image_path(item: ClothingItem) -> Path | None:
@@ -487,13 +497,46 @@ def get_recommendations(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> RecommendationResponse:
-    rows = _user_items(db, current_user.UserId)
-    if not rows:
+    all_rows = _user_items(db, current_user.UserId)
+    if not all_rows:
         return RecommendationResponse(
             recommendations=[],
             message="Your wardrobe is empty. Add some clothes first.",
             candidates_checked=0,
             skipped_item_ids=[],
+            occasion=payload.occasion,
+        )
+    laundry_skipped = [
+        item.ItemId for item, _ in all_rows
+        if getattr(item, "IsInLaundry", False)
+    ]
+    rows = _available_user_items(all_rows)
+    if not rows:
+        return RecommendationResponse(
+            recommendations=[],
+            message="All wardrobe items are currently In Laundry. Mark items Available to get outfit recommendations.",
+            candidates_checked=0,
+            skipped_item_ids=laundry_skipped,
+            occasion=payload.occasion,
+        )
+    try:
+        season = parse_season(payload.season)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    eligible_rows = [
+        row for row in rows
+        if item_is_eligible(getattr(row[0], "Season", None), season)
+    ]
+    season_skipped = [
+        row[0].ItemId for row in rows
+        if not item_is_eligible(getattr(row[0], "Season", None), season)
+    ]
+    if not eligible_rows:
+        return RecommendationResponse(
+            recommendations=[],
+            message=shortage_message(season, 0),
+            candidates_checked=0,
+            skipped_item_ids=list(dict.fromkeys([*laundry_skipped, *season_skipped])),
             occasion=payload.occasion,
         )
     try:
@@ -502,7 +545,12 @@ def get_recommendations(
         from inference.predictor import PredictionError, predict
         from inference.recommendation import recommend_outfits
 
-        items, skipped = _wardrobe_items(rows)
+        items, photo_skipped = _wardrobe_items(eligible_rows)
+        skipped = list(dict.fromkeys([
+            *laundry_skipped,
+            *season_skipped,
+            *photo_skipped,
+        ]))
         result = recommend_outfits(
             items,
             predict,
@@ -743,11 +791,17 @@ async def match_inspiration_photo(
 ) -> InspirationResponse:
     query_path = await _read_query_image(image)
     try:
-        rows = _user_items(db, current_user.UserId)
+        all_rows = _user_items(db, current_user.UserId)
+        rows = _available_user_items(all_rows)
         if not rows:
             return InspirationResponse(
                 groups=[], suggested_outfit_item_ids=[],
-                message="Your wardrobe is empty. Add some clothes first.",
+                message=(
+                    "All wardrobe items are currently In Laundry. Mark items Available "
+                    "to match inspiration."
+                    if all_rows
+                    else "Your wardrobe is empty. Add some clothes first."
+                ),
             )
         from inference.clip_inference import ClipInferenceError, extract_text_embeddings
         from inference.recommendation import match_inspiration

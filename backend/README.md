@@ -58,6 +58,7 @@ From the `backend` directory (no SQL Server or model download needed; uses SQLit
 | `DELETE /recommendations/feedback` | Clear the current user's feedback. |
 | `POST /recommendations/inspiration` | Upload a photo; returns the most similar wardrobe items per category, marking close matches vs alternatives, plus one suggested look. |
 | `POST /clothing/detect` | Upload a photo; returns the top-3 category suggestions (CLIP zero-shot) and the dominant colour. Used to pre-fill the add-item form. |
+| `PATCH /clothing/{item_id}/laundry-status` | Persist an authenticated user's item as Available (`isInLaundry: false`) or In Laundry (`true`). Laundry items are excluded from outfit recommendations and AI generation. |
 
 New table `dbo.OutfitFeedback` (`migrations/20261204_add_outfit_feedback.sql`, also created by `init_db.py`).
 The `Template` and `Style` feedback columns are added by

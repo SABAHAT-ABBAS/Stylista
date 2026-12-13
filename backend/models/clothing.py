@@ -25,5 +25,7 @@ class ClothingItem(Base):
     ImagePath = Column(String(500), nullable=True)
     CreatedAt = Column(DateTime, nullable=True, server_default=func.getdate())
     IsFavorite = Column(Boolean, nullable=False, default=False, server_default="0")
+    Season = Column(String(20), nullable=False, default="all_seasons", server_default="all_seasons")
+    IsInLaundry = Column(Boolean, nullable=False, default=False, server_default="0")
     # Fine-grained class from the V4 garment classifier (e.g. "women_kurta").
     ModelLabel = Column(String(50), nullable=True)

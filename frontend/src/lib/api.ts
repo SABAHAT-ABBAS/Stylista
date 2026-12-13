@@ -40,6 +40,8 @@ export interface ClothingItem {
   ImageUrl: string | null;
   CreatedAt: string | null;
   IsFavorite: boolean;
+  Season: 'summer' | 'winter' | 'all_seasons';
+  IsInLaundry: boolean;
 }
 
 export interface Outfit {
@@ -131,6 +133,7 @@ export interface ClothingItemPayload {
   itemName: string;
   color: string;
   style: string;
+  season?: 'summer' | 'winter' | 'all_seasons';
 }
 
 export interface ClothingImageUpload {
@@ -145,6 +148,21 @@ export interface BulkClothingDeleteResult {
     item_id: number;
     reason: string;
   }[];
+}
+
+export interface PlannerDateAssignment {
+  AssignmentId: number;
+  UserId: number;
+  OutfitId: number;
+  AssignedDate: string;
+  CreatedAt: string | null;
+  UpdatedAt: string | null;
+}
+
+export interface SeasonSuggestion {
+  season: 'summer' | 'winter' | 'all_seasons';
+  reason: string;
+  needs_confirmation: boolean;
 }
 
 interface ApiRequestOptions {
@@ -321,6 +339,22 @@ export function getClothingItem(token: string, itemId: number): Promise<Clothing
   return request<ClothingItem>(`/clothing/${itemId}`, { token });
 }
 
+export function getSeasonSuggestion(
+  token: string,
+  payload: {
+    category_id?: number;
+    item_name: string;
+    color: string;
+    style: string;
+  },
+): Promise<SeasonSuggestion> {
+  return request<SeasonSuggestion>('/clothing/season-suggestion', {
+    method: 'POST',
+    body: payload,
+    token,
+  });
+}
+
 export function bulkDeleteClothingItems(
   token: string,
   itemIds: number[],
@@ -341,6 +375,7 @@ function createClothingForm(
   formData.append('item_name', payload.itemName);
   formData.append('color', payload.color);
   formData.append('style', payload.style);
+  formData.append('season', payload.season ?? 'all_seasons');
 
   if (image) {
     const nativeFormData = formData as NativeUploadFormData;
@@ -390,6 +425,18 @@ export function updateClothingFavorite(
   });
 }
 
+export function updateClothingLaundryStatus(
+  token: string,
+  itemId: number,
+  isInLaundry: boolean,
+): Promise<ClothingItem> {
+  return request<ClothingItem>(`/clothing/${itemId}/laundry-status`, {
+    method: 'PATCH',
+    body: { isInLaundry },
+    token,
+  });
+}
+
 export function getOutfits(token: string): Promise<Outfit[]> {
   return request<Outfit[]>('/outfits/', { token });
 }
@@ -420,6 +467,29 @@ export function updateOutfit(
 
 export function deleteOutfit(token: string, outfitId: number): Promise<void> {
   return request<void>(`/outfits/${outfitId}`, {
+    method: 'DELETE',
+    token,
+  });
+}
+
+export function getPlannerDates(token: string): Promise<PlannerDateAssignment[]> {
+  return request<PlannerDateAssignment[]>('/planner/dates', { token });
+}
+
+export function assignPlannerDate(
+  token: string,
+  assignedDate: string,
+  outfitId: number,
+): Promise<PlannerDateAssignment> {
+  return request<PlannerDateAssignment>(`/planner/dates/${assignedDate}`, {
+    method: 'PUT',
+    body: { outfit_id: outfitId },
+    token,
+  });
+}
+
+export function removePlannerDate(token: string, assignedDate: string): Promise<void> {
+  return request<void>(`/planner/dates/${assignedDate}`, {
     method: 'DELETE',
     token,
   });
@@ -761,6 +831,7 @@ export interface GenerateOutfitsPayload {
   selected_item_ids: number[];
   occasion?: string | null;
   max_results?: number;
+  season?: 'summer' | 'winter' | 'all_seasons';
 }
 
 export interface GenerateOutfitsResponse {
@@ -785,6 +856,7 @@ export interface OutfitAIEditPayload {
   instruction: string;
   locked_item_ids?: number[];
   occasion?: string | null;
+  season?: 'summer' | 'winter' | 'all_seasons';
 }
 
 export interface OutfitAIEditResponse {

@@ -1,5 +1,7 @@
 from datetime import datetime
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -23,10 +25,29 @@ class ClothingItemResponse(BaseModel):
     ImageUrl: str | None
     CreatedAt: datetime | None
     IsFavorite: bool
+    Season: str = "all_seasons"
+    IsInLaundry: bool = False
+
+
+class SeasonSuggestionRequest(BaseModel):
+    category_id: int | None = Field(default=None, gt=0)
+    item_name: str | None = Field(default=None, max_length=100)
+    color: str | None = Field(default=None, max_length=50)
+    style: str | None = Field(default=None, max_length=50)
+
+
+class SeasonSuggestionResponse(BaseModel):
+    season: Literal["summer", "winter", "all_seasons"]
+    reason: str
+    needs_confirmation: bool
 
 
 class FavoriteStatusRequest(BaseModel):
     isFavorite: bool
+
+
+class LaundryStatusRequest(BaseModel):
+    isInLaundry: bool
 
 
 class BulkClothingDeleteRequest(BaseModel):

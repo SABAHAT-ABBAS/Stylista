@@ -72,6 +72,7 @@ export default function OutfitBuilderScreen() {
   const params = useLocalSearchParams<{
     outfitId?: string;
     itemIds?: string | string[];
+    season?: string;
   }>();
   const { outfitId: outfitIdParam, itemIds: itemIdsParam } = params;
   const outfitId = outfitIdParam ? Number(outfitIdParam) : null;
@@ -91,6 +92,11 @@ export default function OutfitBuilderScreen() {
   const [dismissedSuggestions, setDismissedSuggestions] = useState<string[]>([]);
   const [searchText, setSearchText] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
+  const [season, setSeason] = useState<'summer' | 'winter' | 'all_seasons'>(
+    params.season === 'summer' || params.season === 'winter'
+      ? params.season
+      : 'all_seasons',
+  );
   const [selectionOpen, setSelectionOpen] = useState(false);
   const [pageRecallVisible, setPageRecallVisible] = useState(false);
   const [pickerRecallVisible, setPickerRecallVisible] = useState(false);
@@ -142,6 +148,7 @@ export default function OutfitBuilderScreen() {
   useEffect(() => {
     updatePageRecallVisibility(pageScrollOffsetRef.current);
   }, [updatePageRecallVisibility]);
+
 
   useEffect(
     () => () => {
@@ -272,10 +279,13 @@ export default function OutfitBuilderScreen() {
       wardrobeItems.filter(
         (item) =>
           matchesClothingSearch(item, searchText) &&
+          (season === 'all_seasons' ||
+            (item.Season ?? 'all_seasons') === 'all_seasons' ||
+            item.Season === season) &&
           (selectedCategory === 'All' ||
             item.CategoryName.toLowerCase() === selectedCategory.toLowerCase()),
       ),
-    [searchText, selectedCategory, wardrobeItems],
+    [searchText, selectedCategory, wardrobeItems, season],
   );
 
   function toggleItem(itemId: number): void {
@@ -790,6 +800,21 @@ export default function OutfitBuilderScreen() {
             <Text style={styles.sectionTitle}>Add wardrobe items</Text>
             <Text style={styles.countText}>{selectedItemIds.length} selected</Text>
           </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pickerChips}>
+            {([
+              ['summer', 'Summer'],
+              ['winter', 'Winter'],
+              ['all_seasons', 'All Seasons'],
+            ] as const).map(([value, label]) => (
+              <Pressable
+                key={value}
+                onPress={() => setSeason(value)}
+                style={[styles.chip, season === value && styles.chipSelected]}
+              >
+                <Text style={[styles.chipText, season === value && styles.chipTextSelected]}>{label}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
           <TextInput
             accessibilityLabel="Search wardrobe items"
             onChangeText={setSearchText}

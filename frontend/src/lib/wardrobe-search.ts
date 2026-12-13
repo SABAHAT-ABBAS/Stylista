@@ -8,6 +8,7 @@ export interface FilterableClothingItem extends SearchableClothingItem {
   CategoryId: number;
   CreatedAt: string | null;
   IsFavorite: boolean;
+  Season?: 'summer' | 'winter' | 'all_seasons';
 }
 
 export type ClothingSortOrder = 'recent' | 'oldest' | 'name-asc' | 'name-desc';
@@ -17,6 +18,7 @@ export interface ClothingFilterOptions {
   favoritesOnly: boolean;
   searchText: string;
   sortOrder: ClothingSortOrder;
+  season?: 'summer' | 'winter' | 'all_seasons' | 'all';
 }
 
 export function matchesClothingSearch(
@@ -44,6 +46,8 @@ export function filterAndSortClothingItems<T extends FilterableClothingItem>(
         (options.categoryId === null ||
           item.CategoryId === options.categoryId) &&
         (!options.favoritesOnly || item.IsFavorite)
+        && (!options.season || options.season === 'all' ||
+          (item.Season ?? 'all_seasons') === options.season)
     )
     .sort((left, right) => {
       if (

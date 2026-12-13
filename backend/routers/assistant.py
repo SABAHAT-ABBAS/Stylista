@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from ml_gate import run_heavy
 from models.user import User
 from routers.recommendations import (
+    _available_user_items,
     _feedback_profile,
     _ml_unavailable,
     _user_items,
@@ -25,6 +26,7 @@ from routers.recommendations import (
 from schemas.recommendation import RecommendationEntry
 from security import get_current_user, get_db
 from ml_gate import gated
+from services.season import item_is_eligible, parse_season, shortage_message
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/assistant", tags=["Ask Stylista"])
@@ -35,6 +37,7 @@ WHISPER_MODEL = "base"  # multilingual, ~145 MB, fast on a laptop CPU
 
 class StyleAskRequest(BaseModel):
     text: str = Field(min_length=2, max_length=500)
+    season: str = Field(default="all_seasons", max_length=20)
 
     @field_validator("text")
     @classmethod
@@ -67,10 +70,33 @@ def ask_stylist(
     from inference.stylist_assistant import build_reply, missing_pieces, parse_request, rerank
 
     request = parse_request(payload.text)
-    rows = _user_items(db, current_user.UserId)
-    if not rows:
+    all_rows = _user_items(db, current_user.UserId)
+    if not all_rows:
         return StyleAskResponse(
             reply="Your wardrobe is empty. Add some clothes first and I'll style them for you.",
+            understood=request.chips(),
+            occasion=request.occasion,
+            recommendations=[],
+        )
+    rows = _available_user_items(all_rows)
+    if not rows:
+        return StyleAskResponse(
+            reply="All wardrobe items are currently In Laundry. Mark items Available to get outfit recommendations.",
+            understood=request.chips(),
+            occasion=request.occasion,
+            recommendations=[],
+        )
+    try:
+        season = parse_season(payload.season)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    eligible_rows = [
+        row for row in rows
+        if item_is_eligible(getattr(row[0], "Season", None), season)
+    ]
+    if not eligible_rows:
+        return StyleAskResponse(
+            reply=shortage_message(season, 0),
             understood=request.chips(),
             occasion=request.occasion,
             recommendations=[],
@@ -81,7 +107,7 @@ def ask_stylist(
         from inference.predictor import PredictionError, predict
         from inference.recommendation import recommend_outfits
 
-        items, _ = _wardrobe_items(rows)
+        items, _ = _wardrobe_items(eligible_rows)
         result = recommend_outfits(
             items,
             predict,
