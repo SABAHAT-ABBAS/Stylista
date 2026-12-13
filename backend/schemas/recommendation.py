@@ -139,6 +139,8 @@ class InspirationGroup(BaseModel):
 class InspirationResponse(BaseModel):
     groups: list[InspirationGroup]
     suggested_outfit_item_ids: list[int]
+    detected_layering_slots: list[str] = Field(default_factory=list)
+    missing_layering_slots: list[str] = Field(default_factory=list)
     message: str = ""
     note: str = (
         "Similarity compares overall look (colour, shape, style); it does not "

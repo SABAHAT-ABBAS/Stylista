@@ -53,15 +53,20 @@ export function slotFor(item: ClothingItem): BodySlot {
   const key = item.CategoryName.trim().toLowerCase();
   const itemName = (item.ItemName ?? '').trim().toLowerCase();
   const description = `${key} ${itemName}`;
-  if (description.includes('hijab') || description.includes('headscarf')) {
+  if (
+    description.includes('hijab') ||
+    description.includes('headscarf') ||
+    description.includes('headwear')
+  ) {
     return 'hijab';
   }
-  if (/\b(muffler|scarf|stole)\b/.test(description)) {
+  if (/\b(muffler|scarf|stole|shawl)\b/.test(description)) {
     return 'scarf';
   }
   if (
     (key === 'tops' || key === 'top') &&
-    /\b(sweater|cardigan|jacket|coat|blazer|overshirt)\b/.test(itemName)
+    /\b(sweater|cardigan|jacket|coat|blazer|overshirt|hoodie|shrug|vest|sweatshirt)\b/
+      .test(itemName)
   ) {
     return 'layer';
   }
@@ -76,7 +81,11 @@ export function slotFor(item: ClothingItem): BodySlot {
     text.includes('coat') ||
     text.includes('cardigan') ||
     text.includes('sweater') ||
-    text.includes('blazer')
+    text.includes('blazer') ||
+    text.includes('hoodie') ||
+    text.includes('shrug') ||
+    text.includes('vest') ||
+    text.includes('sweatshirt')
   ) return 'layer';
   if (text.includes('dress') || text.includes('gown')) return 'body';
   if (text.includes('bag')) return 'bag';

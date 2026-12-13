@@ -43,7 +43,7 @@ from models.feedback import (  # noqa: E402
     OutfitFeedback,
 )
 from models.user import User  # noqa: E402
-from inference.recommendation import WardrobeItem  # noqa: E402
+from inference.recommendation import WardrobeItem, match_inspiration  # noqa: E402
 from inference.inspiration_features import InspirationFeatures  # noqa: E402
 
 CATEGORIES = [
@@ -593,12 +593,18 @@ class ApiFlowTests(unittest.TestCase):
                 "upper": ("#F5F5F0",),
                 "lower": ("#193796",),
             },
+            palette_names={
+                "whole": ("White", "Blue"),
+                "upper": ("White",),
+                "lower": ("Blue",),
+            },
             silhouette="separates",
             palette_weights={
                 "whole": (0.5, 0.5),
                 "upper": (1.0,),
                 "lower": (1.0,),
             },
+            layering_slots=("outerwear",),
         )
         with (
             patch("routers.recommendations._wardrobe_items", return_value=(wardrobe, [])),
@@ -607,6 +613,10 @@ class ApiFlowTests(unittest.TestCase):
                 side_effect=lambda rows, items: items,
             ) as embed_wardrobe,
             patch("inference.inspiration_features.extract_inspiration_features", return_value=features),
+            patch(
+                "inference.recommendation.match_inspiration",
+                wraps=match_inspiration,
+            ) as match_call,
         ):
             response = self.client.post(
                 "/recommendations/inspiration",
@@ -616,12 +626,150 @@ class ApiFlowTests(unittest.TestCase):
 
         self.assertEqual(200, response.status_code, response.text)
         embed_wardrobe.assert_called_once()
+        self.assertEqual(
+            features.palette_names,
+            match_call.call_args.kwargs["inspiration_region_palette_names"],
+        )
+        self.assertEqual(
+            features.layering_slots,
+            match_call.call_args.kwargs["inspiration_layering_slots"],
+        )
         body = response.json()
+        self.assertEqual(["outerwear"], body["detected_layering_slots"])
+        self.assertEqual(["outerwear"], body["missing_layering_slots"])
         self.assertEqual({top_light, bottom_blue}, set(body["suggested_outfit_item_ids"]))
         self.assertTrue(
             set(body["suggested_outfit_item_ids"])
             <= {top_light, bottom_blue, top_red, bottom_green}
         )
+        self.assertTrue(all(
+            match["similarity"] >= 0.55
+            and match["match_type"] == "close_match"
+            for group in body["groups"]
+            for match in group["matches"]
+        ))
+
+    def test_inspiration_embeddings_use_cached_garment_cutouts(self):
+        from routers import recommendations
+        from inference.recommendation import WardrobeItem
+        from ml_gate import file_digest
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            uploads = root / "uploads"
+            cutouts = uploads / "cutouts"
+            uploads.mkdir()
+            cutouts.mkdir()
+            source_path = uploads / "shirt.png"
+            Image.new("RGB", (10, 10), (200, 30, 40)).save(source_path)
+            digest = file_digest(source_path)
+            crop_path = cutouts / f"91-{digest}-crop2.png"
+            crop = Image.new("RGBA", (120, 80), (0, 0, 0, 0))
+            ImageDraw.Draw(crop).rectangle(
+                (30, 10, 89, 69),
+                fill=(200, 30, 40, 255),
+            )
+            crop.save(crop_path)
+            crop.close()
+            row = SimpleNamespace(
+                ItemId=91,
+                ImagePath="shirt.png",
+                ItemName="Red shirt",
+            )
+            item = WardrobeItem(
+                item_id=91,
+                category_name="Tops",
+                label="Red shirt",
+                embedding=np.ones(512, dtype=np.float32),
+                color_hex="#C81E28",
+            )
+            captured = {}
+
+            def fake_embeddings(images, *, preserve_frame, trim_transparent):
+                captured["size"] = images[0].size
+                captured["preserve_frame"] = preserve_frame
+                captured["trim_transparent"] = trim_transparent
+                return np.ones((len(images), 512), dtype=np.float32)
+
+            with (
+                patch.object(recommendations, "UPLOAD_DIRECTORY", uploads),
+                patch.object(recommendations, "CUTOUT_DIRECTORY", cutouts),
+                patch(
+                    "inference.clip_inference.extract_clip_embeddings_from_images",
+                    side_effect=fake_embeddings,
+                ),
+            ):
+                embedded = recommendations._inspiration_wardrobe_embeddings(
+                    [(row, "Tops")],
+                    [item],
+                )
+
+        self.assertEqual((120, 80), captured["size"])
+        self.assertTrue(captured["preserve_frame"])
+        self.assertTrue(captured["trim_transparent"])
+        self.assertEqual(91, embedded[0].item_id)
+        self.assertEqual("#C81E28", embedded[0].color_hex)
+        self.assertEqual("#C81E28", embedded[0].color_palette_hexes[0])
+
+    def test_inspiration_embeddings_extract_missing_cutout_by_garment_slot(self):
+        from routers import recommendations
+        from inference.recommendation import WardrobeItem
+
+        with tempfile.TemporaryDirectory() as directory:
+            uploads = Path(directory) / "uploads"
+            uploads.mkdir()
+            source_path = uploads / "shirt.png"
+            Image.new("RGB", (10, 10), (200, 30, 40)).save(source_path)
+            cutouts = uploads / "cutouts"
+            row = SimpleNamespace(
+                ItemId=92,
+                ImagePath="shirt.png",
+                ItemName="Red shirt",
+            )
+            item = WardrobeItem(
+                item_id=92,
+                category_name="Shirt",
+                label="Red shirt",
+                embedding=np.ones(512, dtype=np.float32),
+                color_hex="#C81E28",
+            )
+            captured = {}
+            cutout = Image.new("RGBA", (40, 60), (200, 30, 40, 255))
+
+            def fake_extract(image_bytes, slot, *, use_ai_fill):
+                captured["slot"] = slot
+                captured["use_ai_fill"] = use_ai_fill
+                return cutout.copy()
+
+            def fake_embeddings(images, *, preserve_frame, trim_transparent):
+                captured["image_size"] = images[0].size
+                captured["trim_transparent"] = trim_transparent
+                return np.ones((len(images), 512), dtype=np.float32)
+
+            try:
+                with (
+                    patch.object(recommendations, "UPLOAD_DIRECTORY", uploads),
+                    patch.object(recommendations, "CUTOUT_DIRECTORY", cutouts),
+                    patch(
+                        "inference.garment_extraction.extract_garment",
+                        side_effect=fake_extract,
+                    ),
+                    patch(
+                        "inference.clip_inference.extract_clip_embeddings_from_images",
+                        side_effect=fake_embeddings,
+                    ),
+                ):
+                    recommendations._inspiration_wardrobe_embeddings(
+                        [(row, "Shirt")],
+                        [item],
+                    )
+            finally:
+                cutout.close()
+
+        self.assertEqual("top", captured["slot"])
+        self.assertFalse(captured["use_ai_fill"])
+        self.assertEqual((40, 60), captured["image_size"])
+        self.assertTrue(captured["trim_transparent"])
 
     def test_inspiration_api_keeps_exact_palette_match_beyond_first_three_tops(self):
         headers = self._register(

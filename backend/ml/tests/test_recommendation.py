@@ -277,16 +277,144 @@ class RecommendationTests(unittest.TestCase):
             [r["item_ids"] for r in festive["recommendations"]],
         )
 
-    def test_inspiration_reports_close_match_and_alternatives(self):
+    def test_inspiration_reports_only_closest_matches(self):
         wardrobe = [_item(1, "Tops", 0), _item(2, "Tops", 3), _item(3, "Bottoms", 4)]
         result = match_inspiration(_vec(0), wardrobe)
         tops = next(g for g in result["groups"] if g["category"] == "tops")
         self.assertTrue(tops["has_close_match"])
         self.assertEqual(1, tops["matches"][0]["item_id"])
-        bottoms = next(g for g in result["groups"] if g["category"] == "bottoms")
-        self.assertFalse(bottoms["has_close_match"])
-        self.assertEqual("alternative", bottoms["matches"][0]["match_type"])
+        self.assertEqual([1], [match["item_id"] for match in tops["matches"]])
+        self.assertNotIn("bottoms", [group["category"] for group in result["groups"]])
+        self.assertTrue(all(
+            match["similarity"] >= 0.55
+            for group in result["groups"]
+            for match in group["matches"]
+        ))
         self.assertEqual([1, 3], result["suggested_outfit_item_ids"])
+
+    def test_inspiration_caps_closest_matches_per_slot_and_total(self):
+        wardrobe = [
+            *[_item(item_id, "Tops", 0) for item_id in range(1, 6)],
+            *[_item(item_id, "Bottoms", 0) for item_id in range(6, 11)],
+            *[_item(item_id, "Scarves", 0) for item_id in range(11, 16)],
+            _item(16, "Dresses", 0),
+        ]
+        result = match_inspiration(
+            _vec(0),
+            wardrobe,
+            inspiration_region_embeddings={
+                "whole": _vec(0),
+                "upper": _vec(0),
+                "lower": _vec(0),
+                "finishing": _vec(0),
+            },
+            inspiration_region_palettes={
+                "upper": ("#224488",),
+                "lower": ("#224488",),
+                "finishing": ("#224488",),
+                "whole": ("#224488",),
+            },
+        )
+        matches = [match for group in result["groups"] for match in group["matches"]]
+        self.assertLessEqual(len(matches), 8)
+        self.assertLessEqual(
+            sum(
+                len(group["matches"])
+                for group in result["groups"]
+                if group["category"] in {"tops", "outerwear"}
+            ),
+            3,
+        )
+        self.assertTrue(all(match["match_type"] == "close_match" for match in matches))
+
+    def test_layering_detection_compares_regions_with_layer_prompts(self):
+        from inference.inspiration_features import detect_layering_slots
+
+        prompt_embeddings = np.asarray([
+            [1.0, 0.0],
+            [0.0, 1.0],
+            [0.0, 0.0],
+        ], dtype=np.float32)
+
+        self.assertEqual(
+            ("outerwear",),
+            detect_layering_slots(
+                np.asarray([1.0, 0.0], dtype=np.float32),
+                prompt_embeddings,
+            ),
+        )
+
+    def test_detected_outerwear_layer_is_required_when_a_close_wardrobe_match_exists(self):
+        wardrobe = [
+            WardrobeItem(
+                item_id=61,
+                category_name="Tops",
+                label="Ivory shirt",
+                embedding=_vec(1),
+                color_hex="#F5F5F0",
+                style_name="western",
+            ),
+            WardrobeItem(
+                item_id=62,
+                category_name="Bottoms",
+                label="Navy trousers",
+                embedding=_vec(2),
+                color_hex="#193796",
+                style_name="western",
+            ),
+            WardrobeItem(
+                item_id=63,
+                category_name="Tops",
+                label="Ivory cardigan",
+                embedding=_vec(1),
+                color_hex="#F5F5F0",
+                style_name="western",
+            ),
+        ]
+        result = match_inspiration(
+            _vec(0),
+            wardrobe,
+            inspiration_region_embeddings={
+                "whole": _vec(0),
+                "upper": _vec(1),
+                "lower": _vec(2),
+            },
+            inspiration_region_palettes={
+                "upper": ("#F5F5F0",),
+                "lower": ("#193796",),
+            },
+            inspiration_silhouette="separates",
+            inspiration_style="western",
+            inspiration_layering_slots=("outerwear",),
+        )
+
+        self.assertEqual({61, 62, 63}, set(result["suggested_outfit_item_ids"]))
+        self.assertEqual(["outerwear"], result["detected_layering_slots"])
+        self.assertEqual([], result["missing_layering_slots"])
+
+    def test_low_quality_reference_and_clashing_pair_are_not_suggested(self):
+        wardrobe = [
+            _item(71, "Tops", 1, "#FF0000", style="western"),
+            _item(72, "Bottoms", 2, "#00FF00", style="western"),
+        ]
+        result = match_inspiration(
+            _vec(0),
+            wardrobe,
+            inspiration_region_embeddings={
+                "whole": _vec(0),
+                "upper": _vec(0),
+                "lower": _vec(0),
+            },
+            inspiration_region_palettes={
+                "whole": ("#000000",),
+                "upper": ("#000000",),
+                "lower": ("#000000",),
+            },
+            inspiration_silhouette="separates",
+            inspiration_style="western",
+        )
+
+        self.assertEqual([], result["suggested_outfit_item_ids"])
 
     def test_inspiration_uses_dominant_color_to_break_clip_ties(self):
         wardrobe = [
@@ -299,6 +427,33 @@ class RecommendationTests(unittest.TestCase):
         )
 
         self.assertEqual(1, result["groups"][0]["matches"][0]["item_id"])
+
+    def test_inspiration_scores_outerwear_against_upper_region(self):
+        wardrobe = [
+            _item(51, "Outerwear", index=1, color="#C81E28", style="western"),
+            _item(52, "Outerwear", index=0, color="#228844", style="western"),
+        ]
+
+        result = match_inspiration(
+            _vec(0),
+            wardrobe,
+            inspiration_region_embeddings={
+                "whole": _vec(0),
+                "upper": _vec(1),
+                "finishing": _vec(0),
+            },
+            inspiration_region_palettes={
+                "upper": ("#C81E28",),
+                "finishing": ("#228844",),
+            },
+            inspiration_silhouette="separates",
+            inspiration_style="western",
+        )
+
+        outerwear = next(
+            group for group in result["groups"] if group["category"] == "outerwear"
+        )
+        self.assertEqual(51, outerwear["matches"][0]["item_id"])
 
     def test_inspiration_assembles_the_closest_style_palette_and_formality(self):
         wardrobe = [
@@ -317,6 +472,42 @@ class RecommendationTests(unittest.TestCase):
         )
 
         self.assertEqual({1, 2}, set(result["suggested_outfit_item_ids"]))
+
+    def test_fusion_inspiration_can_keep_a_visual_match_rejected_by_default_rules(self):
+        shirt = WardrobeItem(
+            item_id=71,
+            category_name="Tops",
+            label="Western button-down shirt",
+            embedding=_vec(1),
+            color_hex="#F5F5F0",
+            style_name="western",
+        )
+        shalwar = WardrobeItem(
+            item_id=72,
+            category_name="Shalwar",
+            label="Traditional shalwar",
+            embedding=_vec(2),
+            color_hex="#193796",
+            style_name="desi",
+        )
+
+        result = match_inspiration(
+            _vec(0),
+            [shirt, shalwar],
+            inspiration_region_embeddings={
+                "whole": _vec(0),
+                "upper": _vec(1),
+                "lower": _vec(2),
+            },
+            inspiration_region_palettes={
+                "upper": ("#F5F5F0",),
+                "lower": ("#193796",),
+            },
+            inspiration_silhouette="separates",
+            inspiration_style="fusion",
+        )
+
+        self.assertEqual({71, 72}, set(result["suggested_outfit_item_ids"]))
 
     def test_inspiration_ranks_slot_swaps_by_region_and_valid_outfit_fit(self):
         wardrobe = [
@@ -344,10 +535,7 @@ class RecommendationTests(unittest.TestCase):
         self.assertEqual({2, 3}, set(result["suggested_outfit_item_ids"]))
         tops = next(group for group in result["groups"] if group["category"] == "tops")
         self.assertEqual(2, tops["matches"][0]["item_id"])
-        self.assertEqual(
-            {"close_match", "alternative"},
-            {match["match_type"] for match in tops["matches"]},
-        )
+        self.assertEqual([2], [match["item_id"] for match in tops["matches"]])
 
     def test_inspiration_surfaces_exact_multicolor_shirt_after_three_candidates(self):
         wardrobe = [
@@ -405,6 +593,121 @@ class RecommendationTests(unittest.TestCase):
         self.assertIn(5, [match["item_id"] for match in tops["matches"]])
         self.assertEqual("close_match", tops["matches"][0]["match_type"])
         self.assertIn(5, result["suggested_outfit_item_ids"])
+
+    def test_dominant_yellow_upper_color_prefers_yellow_shirt_to_charcoal_blouse(self):
+        yellow_shirt = WardrobeItem(
+            item_id=1,
+            category_name="Tops",
+            label="Yellow shirt",
+            embedding=_vec(0),
+            color_hex="#F5CD2D",
+            color_name="Yellow",
+            db_color="Yellow",
+            model_label="WOMEN-Blouses_Shirts",
+        )
+        charcoal_blouse = WardrobeItem(
+            item_id=2,
+            category_name="Tops",
+            label="Charcoal blouse",
+            embedding=_vec(0),
+            color_hex="#454545",
+            color_name="Charcoal",
+            db_color="charcoal",
+            model_label="WOMEN-Sweatshirts_Hoodies",
+        )
+        jeans = WardrobeItem(
+            item_id=3,
+            category_name="Bottoms",
+            label="Navy jeans",
+            embedding=_vec(1),
+            color_hex="#14233D",
+            color_name="Navy",
+            db_color="navy",
+            model_label="jeans",
+        )
+
+        result = match_inspiration(
+            _vec(0),
+            [yellow_shirt, charcoal_blouse, jeans],
+            inspiration_region_embeddings={
+                "whole": _vec(0),
+                "upper": _vec(0),
+                "lower": _vec(1),
+            },
+            inspiration_region_palettes={
+                "upper": ("#F5CD2D",),
+                "lower": ("#14233D",),
+            },
+            inspiration_region_palette_names={
+                "upper": ("Yellow",),
+                "lower": ("Navy",),
+            },
+            inspiration_region_palette_weights={
+                "upper": (1.0,),
+                "lower": (1.0,),
+            },
+            inspiration_structure="two-piece",
+            inspiration_garments={"top": "shirt", "bottom": "jeans"},
+        )
+
+        tops = next(group for group in result["groups"] if group["category"] == "tops")
+        self.assertEqual(1, tops["matches"][0]["item_id"])
+
+    def test_inspiration_ranks_visual_color_match_ahead_of_style_and_formality(self):
+        wardrobe = [
+            *(
+                _item(
+                    item_id,
+                    "Tops",
+                    index=item_id,
+                    color=color,
+                    formality=3,
+                    style="desi",
+                )
+                for item_id, color in (
+                    (1, "#C81E28"),
+                    (2, "#224488"),
+                    (3, "#228844"),
+                    (4, "#111111"),
+                    (5, "#D87820"),
+                )
+            ),
+            WardrobeItem(
+                item_id=6,
+                category_name="Shirt",
+                label="Exact ivory shirt",
+                embedding=_vec(0),
+                color_hex="#F5F5F0",
+                color_name="White",
+                style_name="western",
+                formality=0,
+            ),
+            _item(7, "Bottoms", index=2, color="#193796", style="desi"),
+        ]
+
+        with self.assertLogs("inference.recommendation", level="DEBUG") as logs:
+            result = match_inspiration(
+                _vec(0),
+                wardrobe,
+                inspiration_region_embeddings={
+                    "whole": _vec(0),
+                    "upper": _vec(0),
+                    "lower": _vec(2),
+                },
+                inspiration_region_palettes={
+                    "upper": ("#F5F5F0",),
+                    "lower": ("#193796",),
+                },
+                inspiration_silhouette="separates",
+                inspiration_formality=3,
+                inspiration_style="fusion",
+            )
+
+        tops = next(group for group in result["groups"] if group["category"] == "tops")
+        self.assertEqual(6, tops["matches"][0]["item_id"])
+        self.assertLessEqual(len(tops["matches"]), 3)
+        self.assertIn(6, result["suggested_outfit_item_ids"])
+        self.assertIn("Inspiration wardrobe top-5", "\n".join(logs.output))
 
     def test_inspiration_matches_upper_and_lower_regions_not_background_palette(self):
         from PIL import Image
@@ -628,6 +931,53 @@ class RecommendationTests(unittest.TestCase):
             image.close()
 
         self.assertEqual([(700, 700)], processor.sizes)
+        self.assertEqual((1, 512), embeddings.shape)
+
+    def test_inspiration_clip_preprocessing_trims_transparent_cutout_padding(self):
+        import torch
+        from PIL import Image, ImageDraw
+
+        from inference.clip_inference import extract_clip_embeddings_from_images
+
+        class FakeProcessor:
+            sizes = []
+
+            def __call__(self, *, images, return_tensors):
+                self.sizes = [image.size for image in images]
+                return {"pixel_values": torch.ones((len(images), 3, 224, 224))}
+
+        class FakeVisionModel:
+            def __call__(self, *, pixel_values):
+                return type(
+                    "VisionOutput",
+                    (),
+                    {"pooler_output": torch.ones((len(pixel_values), 512))},
+                )()
+
+        class FakeModel:
+            vision_model = FakeVisionModel()
+
+            @staticmethod
+            def visual_projection(pooled):
+                return pooled
+
+        processor = FakeProcessor()
+        image = Image.new("RGBA", (200, 100), (0, 0, 0, 0))
+        ImageDraw.Draw(image).rectangle((80, 10, 119, 89), fill=(180, 40, 50, 255))
+        try:
+            with patch(
+                "inference.clip_inference._load_clip",
+                return_value=(processor, FakeModel()),
+            ):
+                embeddings = extract_clip_embeddings_from_images(
+                    [image],
+                    preserve_frame=True,
+                    trim_transparent=True,
+                )
+        finally:
+            image.close()
+
+        self.assertEqual([(80, 80)], processor.sizes)
         self.assertEqual((1, 512), embeddings.shape)
 
     def test_full_body_inspiration_prefers_matching_garment_silhouette(self):

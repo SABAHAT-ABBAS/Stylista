@@ -36,9 +36,9 @@ def slot_for(category_name: str, item_name: str = "") -> str:
     key = " ".join(category_name.strip().lower().split())
     name = " ".join(item_name.strip().lower().split())
     text = f"{key} {name}"
-    if "hijab" in text or "headscarf" in text:
+    if "hijab" in text or "headscarf" in text or "headwear" in text:
         return "hijab"
-    if any(word in text for word in ("muffler", "scarf", "stole")):
+    if any(word in text for word in ("muffler", "scarf", "stole", "shawl")):
         return "scarf"
     if key in ("tops", "top") and any(
         word in name
@@ -49,6 +49,10 @@ def slot_for(category_name: str, item_name: str = "") -> str:
             "coat",
             "blazer",
             "overshirt",
+            "hoodie",
+            "shrug",
+            "vest",
+            "sweatshirt",
         )
     ):
         return "layer"
@@ -58,7 +62,9 @@ def slot_for(category_name: str, item_name: str = "") -> str:
         (("shoe", "sneaker", "heel"), "shoes"), (("bag", "purse", "handbag", "clutch"), "bag"),
         (("accessor", "jewel", "watch"), "accessory"),
         (("jean", "trouser", "skirt"), "bottom"),
-        (("jacket", "coat", "cardigan", "sweater", "blazer", "overshirt"), "layer"), (("dress", "gown"), "body"),
+        (("jacket", "coat", "cardigan", "sweater", "blazer", "overshirt",
+          "hoodie", "shrug", "vest", "sweatshirt"), "layer"),
+        (("dress", "gown"), "body"),
         (("hijab",), "hijab"), (("bag",), "bag"),
     ):
         if any(word in text for word in words):

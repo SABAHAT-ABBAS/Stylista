@@ -32,6 +32,8 @@ registerHooks({
 });
 
 const {
+  filterClosestInspirationMatches,
+  hasCompleteInspirationSelection,
   inspirationRoleForItem,
   replaceInspirationSelection,
 } = await import(
@@ -59,4 +61,62 @@ test('swapping a full-body piece removes incompatible core pieces and can switch
 
 test('unknown option IDs leave the active inspiration selection intact', () => {
   assert.deepEqual(replaceInspirationSelection([1, 2], 999, items), [1, 2]);
+});
+
+test('only complete inspiration selections can be saved as outfits', () => {
+  assert.equal(hasCompleteInspirationSelection([1], items), false);
+  assert.equal(hasCompleteInspirationSelection([1, 2], items), true);
+  assert.equal(hasCompleteInspirationSelection([5], items), true);
+});
+
+test('closest-match groups omit weak matches and cap results per slot and overall', () => {
+  const groups = [
+    {
+      category: 'tops',
+      best_similarity: 0.99,
+      has_close_match: true,
+      matches: Array.from({ length: 5 }, (_, index) => ({
+        item_id: index + 1,
+        similarity: 0.9 - index * 0.05,
+      })),
+    },
+    {
+      category: 'outerwear',
+      best_similarity: 0.95,
+      has_close_match: true,
+      matches: [{ item_id: 6, similarity: 0.95 }],
+    },
+    {
+      category: 'bottoms',
+      best_similarity: 0.8,
+      has_close_match: true,
+      matches: [
+        { item_id: 7, similarity: 0.8 },
+        { item_id: 8, similarity: 0.54 },
+      ],
+    },
+    {
+      category: 'scarves',
+      best_similarity: 0.7,
+      has_close_match: true,
+      matches: Array.from({ length: 5 }, (_, index) => ({
+        item_id: index + 9,
+        similarity: 0.7 - index * 0.01,
+      })),
+    },
+    {
+      category: 'dresses',
+      best_similarity: 0.6,
+      has_close_match: true,
+      matches: [{ item_id: 14, similarity: 0.6 }],
+    },
+  ];
+
+  const filtered = filterClosestInspirationMatches(groups);
+  assert.deepEqual(
+    filtered.map((group) => group.matches.map((match) => match.item_id)),
+    [[1, 2], [6], [7], [9, 10, 11], [14]],
+  );
+  assert.ok(filtered.every((group) => group.matches.every((match) => match.similarity >= 0.55)));
+  assert.equal(filtered.flatMap((group) => group.matches).length, 8);
 });

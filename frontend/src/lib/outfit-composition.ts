@@ -21,15 +21,8 @@ export function layoutFlatLay(items: ClothingItem[]): FlatLayPosition[] {
     ? undefined
     : slots.find((entry) => entry.slot === 'bottom' || entry.slot === 'longBottom');
   const layer = (body || top) ? regularLayer : undefined;
-  const hasMainGarment = Boolean(body || top || bottom);
-  const hijab = hasMainGarment
-    ? slots.find((entry) => entry.slot === 'hijab')
-    : undefined;
-  const scarf = hasMainGarment
-    ? slots.find((entry) => entry.slot === 'scarf')
-    : undefined;
   const primaryIds = new Set(
-    [body, top, bottom, layer, hijab, scarf]
+    [body, top, bottom, layer]
       .filter((entry) => entry !== undefined)
       .map((entry) => entry.item.ItemId),
   );
@@ -87,37 +80,21 @@ export function layoutFlatLay(items: ClothingItem[]): FlatLayPosition[] {
     });
   }
 
-  if (hijab) {
-    positions.push({
-      item: hijab.item,
-      left: 18,
-      top: 0,
-      width: 30,
-      height: 30,
-      zIndex: 6,
-    });
-  }
-  if (scarf) {
-    positions.push({
-      item: scarf.item,
-      left: 20,
-      top: 14,
-      width: 26,
-      height: 18,
-      zIndex: 7,
-    });
-  }
-
   if (positions.length === 0 && side.length > 0) {
-    const main = side.shift()!;
-    positions.push({
-      item: main.item,
-      left: 3,
-      top: 3,
-      width: 60,
-      height: 94,
-      zIndex: 1,
-    });
+    const mainIndex = side.findIndex(
+      ({ slot }) => slot !== 'hijab' && slot !== 'scarf' && slot !== 'dupatta',
+    );
+    if (mainIndex >= 0) {
+      const [main] = side.splice(mainIndex, 1);
+      positions.push({
+        item: main.item,
+        left: 3,
+        top: 3,
+        width: 60,
+        height: 94,
+        zIndex: 1,
+      });
+    }
   }
 
   const sideHeight = 94 / Math.max(side.length, 1);

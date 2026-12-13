@@ -27,6 +27,8 @@ import {
   matchInspiration,
 } from '@/lib/api';
 import {
+  filterClosestInspirationMatches,
+  hasCompleteInspirationSelection,
   inspirationRoleForItem,
   replaceInspirationSelection,
 } from '@/lib/inspiration-selection';
@@ -53,8 +55,11 @@ export default function InspirationScreen() {
   const activeItems = activeIds
     .map((id) => itemById.get(id))
     .filter((item): item is ClothingItem => Boolean(item));
-  const activeRoles = new Set(activeItems.map(inspirationRoleForItem));
+  const hasCompleteOutfit = hasCompleteInspirationSelection(activeIds, items);
   const boardKey = activeIds.slice().sort((a, b) => a - b).join(',');
+  const closestMatchGroups = inspiration
+    ? filterClosestInspirationMatches(inspiration.groups)
+    : [];
 
   const handleAuthError = useCallback(async (requestError: unknown): Promise<void> => {
     if (requestError instanceof ApiError && requestError.status === 401) {
@@ -106,12 +111,12 @@ export default function InspirationScreen() {
         return;
       }
       setMatching(true);
-      setInspirationUri(asset.uri);
       const result = await matchInspiration(token, {
         uri: asset.uri,
         fileName: asset.fileName ?? null,
         mimeType: asset.mimeType ?? null,
       });
+      setInspirationUri(asset.uri);
       setInspiration(result);
       setActiveIds(result.suggested_outfit_item_ids);
       setRemovedMatches({});
@@ -251,7 +256,6 @@ export default function InspirationScreen() {
                     />
                   </View>
                 </View>
-                <Text style={styles.arrow}>→</Text>
                 <View style={styles.inspirationColumn}>
                   <Text style={styles.groupTitle}>From your wardrobe</Text>
                   {activeItems.length > 0 && token ? (
@@ -274,39 +278,45 @@ export default function InspirationScreen() {
 
             {activeIds.length > 0 ? (
               <>
-                <Text style={styles.cardTitle}>Inspired outfit · tap an option below to swap</Text>
+                <Text style={styles.cardTitle}>Inspired outfit · tap options below to add or swap</Text>
                 {renderPieces(activeIds, (id) => setActiveIds((current) => removeItemIds(current, [id])))}
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={saving}
-                  onPress={() => void saveOutfit()}
-                  style={({ pressed }) => [styles.saveButton, pressed && styles.pressed]}
-                >
-                  {saving ? (
-                    <ActivityIndicator color={palette.white} />
-                  ) : (
-                    <Text style={styles.saveText}>Save outfit</Text>
-                  )}
-                </Pressable>
+                {hasCompleteOutfit ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={saving}
+                    onPress={() => void saveOutfit()}
+                    style={({ pressed }) => [styles.saveButton, pressed && styles.pressed]}
+                  >
+                    {saving ? (
+                      <ActivityIndicator color={palette.white} />
+                    ) : (
+                      <Text style={styles.saveText}>Save outfit</Text>
+                    )}
+                  </Pressable>
+                ) : (
+                  <Text style={styles.hint}>
+                    Choose a top and bottom, or a full-body piece, to complete this outfit.
+                  </Text>
+                )}
               </>
             ) : null}
 
-            {inspiration.groups.map((group) => {
-              const isFinishingGroup = group.category === 'finishing';
+            {closestMatchGroups.map((group) => {
+              const isFinishingGroup = ['scarves', 'scarf', 'dupatta', 'hijab']
+                .includes(group.category.toLowerCase());
               const hiddenIds = removedMatches[group.category] ?? [];
               const matches = group.matches.filter((match) => {
                 const item = itemById.get(match.item_id);
                 return Boolean(
                   item
-                  && !hiddenIds.includes(match.item_id)
-                  && (isFinishingGroup || activeRoles.has(inspirationRoleForItem(item))),
+                  && !hiddenIds.includes(match.item_id),
                 );
               });
               if (!matches.length) return null;
               return (
                 <View key={group.category} style={styles.group}>
                   <Text style={styles.groupTitle}>
-                    {group.category} · {group.has_close_match ? 'close match' : 'alternatives'}
+                    {group.category} · close matches
                   </Text>
                   {renderPieces(
                     matches.map((match) => match.item_id),
@@ -356,7 +366,6 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   inspirationImage: { borderRadius: 8, height: '100%', width: '100%' },
-  arrow: { alignSelf: 'center', color: palette.muted, fontSize: 22 },
   groupTitle: { fontWeight: '600', color: palette.charcoal, textTransform: 'capitalize' },
   cardTitle: { fontSize: 16, fontWeight: '700', color: palette.charcoal },
   pieces: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },

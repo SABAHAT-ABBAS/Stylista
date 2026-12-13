@@ -150,16 +150,22 @@ def extract_garment(image_bytes: bytes, slot: str, use_ai_fill: bool = True) -> 
         grown = ndimage.binary_dilation(clothing, iterations=max(6, int(0.015 * max(image.size))))
         front = alpha > 0.35
         removed = front & ~grown
-        # Only use the clothing parser when a person is in the photo (what it
-        # removes is mostly skin: legs, arms, face). On product shots the plain
-        # cut-out already follows the garment's real border.
+        # A plausible clothing mask can restore light fabric omitted by the
+        # background remover; on worn photos it also excludes nearby skin.
         skin = _skin(rgb)
         worn = bool(removed.any()) and skin[removed].mean() > 0.25
-        if worn:
+        parser_area = int(clothing.sum())
+        parser_overlap = int((clothing & front).sum()) / max(1, parser_area)
+        parser_is_plausible = (
+            0.02 * alpha.size <= parser_area <= 0.8 * alpha.size
+            and parser_overlap >= 0.30
+        )
+        if worn or parser_is_plausible:
             # Follow the parser tightly (shoes, hands and legs right next to
-            # the garment go too), with a soft edge instead of a hard cut.
+            # the garment go too), restoring fabric pixels missed by the
+            # background remover with a soft parser edge.
             tight = ndimage.binary_dilation(clothing, iterations=3).astype(np.float32)
-            alpha = alpha * ndimage.gaussian_filter(tight, 2)
+            alpha = np.maximum(alpha, ndimage.gaussian_filter(tight, 2))
 
     solid = alpha > 0.35
     # Remove only thin non-fabric structures: a hanger hook/bar at the top or a
@@ -186,9 +192,11 @@ def extract_garment(image_bytes: bytes, slot: str, use_ai_fill: bool = True) -> 
     labels, count = ndimage.label(alpha > 0.35)
     if count > 1:
         sizes = ndimage.sum(np.ones_like(alpha), labels, range(1, count + 1))
-        # Worn photos: separate bits are shoes/hands, not garment pieces.
-        floor = 0.12 if worn else 0.03
-        keep = np.isin(labels, 1 + np.flatnonzero(sizes >= floor * sizes.max()))
+        minimum_component_area = max(16, int(0.0002 * alpha.size))
+        keep = np.isin(
+            labels,
+            1 + np.flatnonzero(sizes >= minimum_component_area),
+        )
         alpha = np.where(keep | (alpha <= 0.35), alpha, 0.0)
         alpha = np.where(ndimage.binary_dilation(keep, iterations=2), alpha, 0.0)
     opened = alpha > 0.35
@@ -215,5 +223,5 @@ def extract_garment(image_bytes: bytes, slot: str, use_ai_fill: bool = True) -> 
         alpha = original  # extraction lost most of the item: keep the plain cut-out
     rgba = np.dstack([rgb, (alpha * 255).astype(np.uint8)])
     out = Image.fromarray(rgba, "RGBA")
-    box = out.getchannel("A").point(lambda v: 255 if v > 20 else 0).getbbox()
+    box = out.getchannel("A").point(lambda v: 255 if v > 1 else 0).getbbox()
     return out.crop(box) if box else out

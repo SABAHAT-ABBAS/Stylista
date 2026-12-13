@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from itertools import combinations, islice, product, zip_longest
+import logging
 from math import ceil
 import random
 from typing import Callable, Iterable, Mapping, Sequence
@@ -22,10 +23,16 @@ from inference.aggregation import aggregate_outfit_features
 from inference.category_inference import CategoryInferenceError, resolve_category
 from inference.structural_validation import validate_outfit_structure
 
+logger = logging.getLogger(__name__)
+
 # Pieces that can be added on top of a complete base outfit.
 EXTRA_CATEGORIES = ("shoes", "outerwear", "scarves", "bags")
 MAX_CANDIDATES = 1200
 MAX_ITEM_REPEATS = 2
+MIN_INSPIRATION_MATCH_SIMILARITY = 0.55
+MAX_INSPIRATION_MATCHES_PER_SLOT = 3
+MAX_INSPIRATION_MATCHES_TOTAL = 8
+MIN_INSPIRATION_OUTFIT_SCORE = 0.56
 
 OCCASION_PROMPTS: dict[str, str] = {
     "Casual": "a casual everyday outfit",
@@ -88,6 +95,111 @@ FINISHING_CATEGORIES = frozenset({
     "shoes", "khussa", "outerwear", "scarves", "scarf", "dupatta",
     "bags", "bag", "accessories", "accessory", "hijab", "waistcoat",
 })
+OUTERWEAR_CUES = (
+    "jacket", "coat", "blazer", "cardigan", "shrug", "vest",
+    "overshirt",
+)
+SCARF_CUES = ("dupatta", "scarf", "stole", "shawl", "muffler", "hijab", "headscarf")
+ONE_PIECE_CUES = ("dress", "frock", "maxi", "jumpsuit", "anarkali", "gown")
+OPTIONAL_INSPIRATION_CATEGORIES = FINISHING_CATEGORIES | {"outerwear"}
+TOP_INSPIRATION_CATEGORIES = frozenset({
+    "tops", "kurti", "kameez", "kurta (men)", "saree blouse",
+})
+BOTTOM_INSPIRATION_CATEGORIES = frozenset({
+    "bottoms", "shalwar", "palazzo", "lehenga", "petticoat",
+})
+
+
+def _is_one_piece_item(item: WardrobeItem) -> bool:
+    text = _normalize(
+        f"{item.category_name} {item.label} {item.model_label or ''}"
+    )
+    text = text.replace("dress shirt", "")
+    return (
+        _resolve(item) in {"all-body", "tops"}
+        and any(cue in text for cue in ONE_PIECE_CUES)
+    )
+
+
+def _inspiration_role(item: WardrobeItem) -> str | None:
+    if _is_one_piece_item(item):
+        return "one-piece"
+    category = _resolve(item)
+    if category in TOP_INSPIRATION_CATEGORIES:
+        return "top"
+    if category in BOTTOM_INSPIRATION_CATEGORIES:
+        return "bottom"
+    if _inspiration_layer_slot(item) == "outerwear":
+        return "outerwear"
+    if _inspiration_layer_slot(item) == "scarf":
+        return "scarf"
+    if category in OPTIONAL_INSPIRATION_CATEGORIES:
+        return "optional"
+    return None
+
+
+def _inspiration_layer_slot(item: WardrobeItem) -> str | None:
+    if _is_one_piece_item(item):
+        return None
+    category = _resolve(item) or ""
+    text = _normalize(f"{item.category_name} {item.label} {item.model_label or ''}")
+    if category == "outerwear" or any(cue in text for cue in OUTERWEAR_CUES):
+        return "outerwear"
+    if category in {"scarves", "scarf", "dupatta", "hijab"} or any(
+        cue in text for cue in SCARF_CUES
+    ):
+        return "scarf"
+    return None
+
+
+def _inspiration_category(item: WardrobeItem) -> str | None:
+    if _is_one_piece_item(item):
+        return "all-body"
+    layer_slot = _inspiration_layer_slot(item)
+    if layer_slot == "outerwear":
+        return "outerwear"
+    if layer_slot == "scarf":
+        return "scarves"
+    return _resolve(item)
+
+
+def _matches_inspiration_structure(
+    combo: Sequence[WardrobeItem],
+    structure: str,
+    detected_layers: set[str] | None = None,
+) -> bool:
+    detected_layers = detected_layers or set()
+    roles = [_inspiration_role(item) for item in combo]
+    if any(
+        role == "outerwear" and "outerwear" not in detected_layers
+        for role in roles
+    ):
+        return False
+    if structure not in {"one-piece", "two-piece"}:
+        return True
+    core = [role for role in roles if role in {"one-piece", "top", "bottom"}]
+    extras = [role for role in roles if role not in {"one-piece", "top", "bottom"}]
+    if any(role not in {"outerwear", "scarf", "optional"} for role in extras):
+        return False
+    if structure == "one-piece":
+        return len(core) == 1 and core[0] == "one-piece"
+    return core.count("top") == 1 and core.count("bottom") == 1 and len(core) == 2
+
+
+def _item_allowed_for_inspiration_structure(
+    item: WardrobeItem,
+    structure: str,
+    detected_layers: set[str] | None = None,
+) -> bool:
+    detected_layers = detected_layers or set()
+    role = _inspiration_role(item)
+    if role == "outerwear" and "outerwear" not in detected_layers:
+        return False
+    if structure == "one-piece":
+        return role == "one-piece" or role in {"outerwear", "scarf", "optional"}
+    if structure == "two-piece":
+        return role in {"top", "bottom", "outerwear", "scarf", "optional"}
+    return True
 
 
 def occasion_kind(occasion: str | None) -> str | None:
@@ -399,6 +511,42 @@ def _is_valid(combo: Sequence[WardrobeItem]) -> bool:
         item_labels=labels,
         require_complete=True,
         item_styles=[item.style_name for item in combo],
+        item_formality=[item.formality for item in combo],
+        model_labels=[item.model_label for item in combo],
+    )["is_valid"]
+
+
+def _is_valid_inspiration_combo(
+    combo: Sequence[WardrobeItem],
+    inspiration_style: str | None,
+) -> bool:
+    categories = [_inspiration_category(item) or "" for item in combo]
+    names = [
+        "Dresses" if _is_one_piece_item(item)
+        else "Outerwear" if category == "outerwear"
+        else item.category_name
+        for item, category in zip(combo, categories)
+    ]
+    valid = validate_outfit_structure(
+        names,
+        categories,
+        item_labels=[item.label for item in combo],
+        require_complete=True,
+        item_styles=[item.style_name for item in combo],
+        item_formality=[item.formality for item in combo],
+        model_labels=[item.model_label for item in combo],
+    )["is_valid"]
+    if valid:
+        return True
+    if _normalize(inspiration_style or "") != "fusion":
+        return False
+
+    return validate_outfit_structure(
+        names,
+        categories,
+        item_labels=[item.label for item in combo],
+        require_complete=True,
+        item_styles=["fusion"] * len(combo),
         item_formality=[item.formality for item in combo],
         model_labels=[item.model_label for item in combo],
     )["is_valid"]
@@ -1325,13 +1473,18 @@ def match_inspiration(
     inspiration_region_palette_names: Mapping[str, Sequence[str]] | None = None,
     inspiration_region_palette_weights: Mapping[str, Sequence[float]] | None = None,
     inspiration_silhouette: str = "unknown",
+    inspiration_structure: str = "unknown",
+    inspiration_garments: Mapping[str, str] | None = None,
     inspiration_formality: float | None = None,
     inspiration_style: str | None = None,
+    inspiration_layering_slots: Sequence[str] = (),
     feedback: FeedbackProfile | None = None,
     per_category: int = 3,
-    close_match_threshold: float = 0.80,
+    close_match_threshold: float = MIN_INSPIRATION_MATCH_SIMILARITY,
 ) -> dict:
     """Rank pieces and structurally valid outfits against an inspiration look."""
+    from inference.inspiration_features import normalize_color_family
+
     query = inspiration_embedding / max(float(np.linalg.norm(inspiration_embedding)), 1e-12)
     region_embeddings = {
         name: embedding / max(float(np.linalg.norm(embedding)), 1e-12)
@@ -1340,6 +1493,8 @@ def match_inspiration(
     region_palettes = inspiration_region_palettes or {}
     region_palette_names = inspiration_region_palette_names or {}
     region_palette_weights = inspiration_region_palette_weights or {}
+    detected_layers = set(inspiration_layering_slots)
+    detected_garments = inspiration_garments or {}
     palette = list(dict.fromkeys(
         color for color in [*inspiration_color_hexes, inspiration_color_hex]
         if color
@@ -1394,6 +1549,11 @@ def match_inspiration(
         item_to_target = np.max(color_similarities, axis=0)
         palette_fit = 0.5 * float(np.dot(weights, target_to_item))
         palette_fit += 0.5 * float(np.dot(item_weights, item_to_target))
+        target_dominant_index = int(np.argmax(weights))
+        item_dominant_index = int(np.argmax(item_weights))
+        dominant_fit = float(
+            color_similarities[target_dominant_index, item_dominant_index]
+        )
 
         target_names = list(region_palette_names.get(region, ()))
         if not target_names:
@@ -1404,33 +1564,135 @@ def match_inspiration(
             item.db_color or "",
         ]
         if target_names and any(item_names):
-            aliases = {
-                "beige": "brown", "burgundy": "red", "charcoal": "gray",
-                "cream": "white", "grey": "gray", "ivory": "white",
-                "maroon": "red", "navy": "blue", "offwhite": "white",
-                "tan": "brown", "teal": "blue",
+            target_families = {
+                family
+                for name in target_names
+                for family in normalize_color_family(name)
             }
+            item_families = {
+                family
+                for name in item_names
+                for family in normalize_color_family(name)
+            }
+            name_fit = float(bool(target_families & item_families))
+            score = 0.60 * palette_fit + 0.30 * dominant_fit + 0.10 * name_fit
+        else:
+            score = 0.65 * palette_fit + 0.35 * dominant_fit
 
-            def color_tokens(names):
-                tokens = {
-                    token.strip(" ,;/")
-                    for name in names
-                    for token in _normalize(str(name)).replace("/", " ").split()
-                    if token.strip(" ,;/")
-                }
-                return {aliases.get(token, token) for token in tokens}
+        if region == "upper" and _inspiration_role(item) == "top":
+            target_names = list(region_palette_names.get(region, ()))
+            if not target_names:
+                target_names = list(region_palette_names.get("whole", ()))
+            if target_names:
+                dominant_index = int(np.argmax(weights))
+                if dominant_index < len(target_names) and weights[dominant_index] >= 0.30:
+                    target_families = set(
+                        normalize_color_family(target_names[dominant_index])
+                    )
+                    item_families = set(normalize_color_family(
+                        " ".join((
+                            item.db_color or "",
+                            item.color_name or "",
+                            item.label,
+                        ))
+                    ))
+                    if target_families & item_families:
+                        score = max(score, 0.94)
+                    elif item.db_color or item.color_name:
+                        score = min(score, 0.36)
+        return score
 
-            name_fit = float(bool(color_tokens(target_names) & color_tokens(item_names)))
-            return 0.9 * palette_fit + 0.1 * name_fit
-        return palette_fit
+    def category_fit(item: WardrobeItem) -> float:
+        role = _inspiration_role(item)
+        text = _normalize(
+            f"{item.category_name} {item.label} {item.model_label or ''}"
+        )
+        target = _normalize(detected_garments.get(role or "", ""))
+        target_terms = target.split()
+        item_terms = text.split()
+        target_is_phrase = bool(target_terms) and any(
+            item_terms[index:index + len(target_terms)] == target_terms
+            for index in range(len(item_terms) - len(target_terms) + 1)
+        )
+        if inspiration_structure == "one-piece":
+            target = _normalize(detected_garments.get("one-piece", ""))
+            target_terms = target.split()
+            item_terms = text.split()
+            target_is_phrase = bool(target_terms) and any(
+                item_terms[index:index + len(target_terms)] == target_terms
+                for index in range(len(item_terms) - len(target_terms) + 1)
+            )
+            if target and target_is_phrase:
+                return 1.0
+            return 0.85 if _is_one_piece_item(item) else 0.0
+        if role in {"outerwear", "scarf", "optional"}:
+            return 0.8
+        if not target:
+            return 0.75
+        if target not in {"top", "tops", "bottom", "bottoms"} and target_is_phrase:
+            return 1.0
+        if role == "top":
+            if target in {"top", "tops"}:
+                if "shirt" in text.split():
+                    return 0.80
+                if "blouse" in text.split():
+                    return 0.58
+            shirt_target = any(
+                cue in target for cue in ("shirt", "collar", "button")
+            )
+            if shirt_target:
+                traditional_top = any(cue in text for cue in (
+                    "kurti", "kameez", "kurta", "anarkali", "traditional",
+                    "ethnic",
+                ))
+                if traditional_top:
+                    return 0.0
+                if any(cue in text for cue in (
+                    "button down", "button up", "dress shirt", "collared shirt",
+                    "formal shirt", "oxford shirt",
+                )):
+                    return 0.96
+                if "shirt" in text.split():
+                    return 0.82
+                if "blouse" in text.split():
+                    return 0.58
+                if any(cue in text for cue in ("t shirt", "tshirt", "tee", "polo")):
+                    return 0.18
+                return 0.42
+            if any(cue in target for cue in ("sweater", "cardigan")):
+                if any(cue in text for cue in ("kurti", "kameez", "kurta", "dress")):
+                    return 0.0
+            if any(cue in target for cue in ("kurta", "kurti", "kameez")):
+                if any(cue in text for cue in (
+                    "button down", "dress shirt", "collared shirt", "t shirt",
+                    "tshirt", "tee",
+                )):
+                    return 0.0
+        if role == "bottom":
+            if any(cue in target for cue in ("pant", "trouser")):
+                if any(cue in text for cue in ("trouser", "pant", "slack")):
+                    return 0.98
+                if any(cue in text for cue in ("jean", "denim")):
+                    return 0.82
+                return 0.18
+            if "skirt" in target:
+                return 0.98 if "skirt" in text else 0.18
+        return 0.55
 
     def item_region(item: WardrobeItem) -> str:
-        category = _resolve(item)
-        if category == "tops":
+        role = _inspiration_role(item)
+        if role in {"outerwear", "top"}:
             return "upper"
-        if category == "bottoms":
+        if role == "bottom":
             return "lower"
-        if category in FINISHING_CATEGORIES:
+        if role in {"scarf", "optional"}:
+            if (
+                role == "scarf"
+                and "scarf" in detected_layers
+                and "finishing" not in region_embeddings
+                and "finishing" not in region_palettes
+            ):
+                return "upper"
             return "finishing"
         return "whole"
 
@@ -1466,22 +1728,23 @@ def match_inspiration(
             return 0.5
         return 1.0 - min(abs(float(item.formality) - inspiration_formality) / 3.0, 1.0)
 
-    def item_role_fit(item: WardrobeItem) -> float:
-        category = _resolve(item)
-        if category in FINISHING_CATEGORIES:
-            return 1.0 if "finishing" in region_palettes else 0.5
-        if inspiration_silhouette == "full_body":
-            return 1.0 if category == "all-body" else 0.2
-        if inspiration_silhouette == "separates":
-            return 1.0 if category in {"tops", "bottoms"} else 0.2
-        return 0.5
-
     by_category: dict[str, list[dict]] = {}
-    item_similarity_by_id: dict[int, float] = {}
-    items_by_id = {item.item_id: item for item in items}
+    item_similarity_scores: dict[int, float] = {}
     for item in items:
-        resolved = _resolve(item)
+        resolved = _inspiration_category(item)
+        if not _item_allowed_for_inspiration_structure(
+            item,
+            inspiration_structure,
+            detected_layers,
+        ):
+            continue
         if resolved is None:
+            logger.debug(
+                "Inspiration wardrobe item filtered before scoring: item_id=%s "
+                "category=%r reason=unsupported_category",
+                item.item_id,
+                item.category_name,
+            )
             continue
         item_embedding = item.embedding / max(
             float(np.linalg.norm(item.embedding)), 1e-12
@@ -1490,30 +1753,52 @@ def match_inspiration(
         clip_similarity = float(np.dot(
             region_embeddings.get(region, query), item_embedding
         ))
-        components = [(0.42, (clip_similarity + 1.0) / 2.0)]
-        if region_palettes.get(region) or region_palettes.get("whole") or palette:
-            components.append((0.34, color_fit(item, region)))
-        if inspiration_formality is not None:
-            components.append((0.08, item_formality_fit(item)))
-        if inspiration_style:
-            components.append((0.10, item_style_fit(item)))
-        if inspiration_silhouette in {"full_body", "separates"}:
-            components.append((0.06, item_role_fit(item)))
-        similarity = sum(weight * fit for weight, fit in components) / sum(
-            weight for weight, _ in components
+        color_score = color_fit(item, region)
+        clip_score = float(np.clip((clip_similarity + 1.0) / 2.0, 0.0, 1.0))
+        category_score = category_fit(item)
+        if category_score <= 0.0:
+            continue
+        similarity = (
+            0.28 * clip_score
+            + 0.53 * color_score
+            + 0.15 * category_score
+            + 0.02 * item_formality_fit(item)
+            + 0.02 * item_style_fit(item)
         )
-        item_similarity_by_id[item.item_id] = similarity
+        item_similarity_scores[item.item_id] = similarity
         by_category.setdefault(resolved, []).append({
             "item_id": item.item_id,
             "label": item.label,
             "category": resolved,
             "similarity": similarity,
+            "color_score": color_score,
+            "category_score": category_score,
+            "clip_score": clip_score,
         })
 
+    for entries in by_category.values():
+        best_color_score = max(entry["color_score"] for entry in entries)
+        for entry in entries:
+            entry["color_eligible"] = (
+                best_color_score < 0.72 or entry["color_score"] >= 0.20
+            )
+
     candidates, _ = generate_candidates(items, (2, 3, 4))
+    if len(candidates) >= MAX_CANDIDATES:
+        logger.debug(
+            "Inspiration generic candidate generation reached its cap (%d); "
+            "all valid top-bottom pairs will also be evaluated directly.",
+            MAX_CANDIDATES,
+        )
     outfit_options = [
         (candidate["items"], candidate["template"]["style"])
         for candidate in candidates
+        if _is_valid_inspiration_combo(candidate["items"], inspiration_style)
+        and _matches_inspiration_structure(
+            candidate["items"],
+            inspiration_structure,
+            detected_layers,
+        )
     ]
     seen_option_keys = {
         frozenset(item.item_id for item in combo)
@@ -1522,55 +1807,102 @@ def match_inspiration(
 
     def add_inspiration_option(combo: Sequence[WardrobeItem]) -> None:
         key = frozenset(item.item_id for item in combo)
-        if key in seen_option_keys or not _is_valid(combo):
+        if key in seen_option_keys:
+            return
+        if not _matches_inspiration_structure(
+            combo,
+            inspiration_structure,
+            detected_layers,
+        ):
+            return
+        if not _is_valid_inspiration_combo(combo, inspiration_style):
+            logger.debug(
+                "Inspiration outfit candidate rejected by structural validation: "
+                "item_ids=%s style=%s",
+                sorted(key),
+                inspiration_style,
+            )
             return
         is_desi = any(
             _normalize(item.category_name) in DESI_CORE_CATEGORIES
             for item in combo
         )
-        style = next(
-            (
-                _normalize(item.style_name)
-                for item in combo
-                if _normalize(item.style_name or "") in {"desi", "western", "fusion"}
-            ),
-            "desi" if is_desi else "western",
+        style = (
+            _normalize(inspiration_style)
+            if _normalize(inspiration_style or "") in {"desi", "western", "fusion"}
+            else next(
+                (
+                    _normalize(item.style_name)
+                    for item in combo
+                    if _normalize(item.style_name or "") in {"desi", "western", "fusion"}
+                ),
+                "desi" if is_desi else "western",
+            )
         )
         outfit_options.append((tuple(combo), style))
         seen_option_keys.add(key)
 
     for item in items:
-        if _resolve(item) == "all-body" and _is_valid([item]):
+        if _is_one_piece_item(item) and _is_valid_inspiration_combo(
+            [item],
+            inspiration_style,
+        ):
             add_inspiration_option((item,))
 
-    tops = [item for item in items if _resolve(item) == "tops"]
-    bottoms = [item for item in items if _resolve(item) == "bottoms"]
-    for source_items, partner_items in ((tops, bottoms), (bottoms, tops)):
-        for source_item in source_items:
-            partners = sorted(
-                partner_items,
-                key=lambda item: item_similarity_by_id.get(item.item_id, 0.0),
-                reverse=True,
+    tops = [item for item in items if _inspiration_role(item) == "top"]
+    bottoms = [item for item in items if _inspiration_role(item) == "bottom"]
+    for top in tops:
+        for bottom in bottoms:
+            add_inspiration_option((top, bottom))
+
+    base_combinations = [
+        (item,) for item in items if _is_one_piece_item(item)
+    ]
+    base_combinations.extend((top, bottom) for top in tops for bottom in bottoms)
+    available_layer_options: dict[str, list[WardrobeItem]] = {}
+    for layer_slot in detected_layers:
+        layer_options = sorted(
+            (
+                item for item in items
+                if _inspiration_layer_slot(item) == layer_slot
+                and item_similarity_scores.get(item.item_id, 0.0)
+                >= close_match_threshold
+            ),
+            key=lambda item: item_similarity_scores[item.item_id],
+            reverse=True,
+        )[:MAX_INSPIRATION_MATCHES_PER_SLOT]
+        if layer_options:
+            available_layer_options[layer_slot] = layer_options
+        else:
+            logger.debug(
+                "Detected inspiration layer has no close wardrobe candidate: "
+                "slot=%s threshold=%.2f",
+                layer_slot,
+                close_match_threshold,
             )
-            for partner in partners:
-                combo = (source_item, partner)
-                if _is_valid(combo):
-                    add_inspiration_option(combo)
-                    break
+    required_layer_slots = set(available_layer_options)
+    missing_layering_slots = sorted(detected_layers - required_layer_slots)
+    for base in base_combinations:
+        for selected_layers in product(
+            *(available_layer_options[slot] for slot in sorted(required_layer_slots))
+        ) if required_layer_slots else [()]:
+            add_inspiration_option((*base, *selected_layers))
 
     if "finishing" in region_embeddings or "finishing" in region_palettes:
         finishing_items = [
-            item for item in items if _resolve(item) in FINISHING_CATEGORIES
+            item for item in items
+            if _inspiration_category(item) in FINISHING_CATEGORIES
+            and _inspiration_category(item) != "outerwear"
         ]
         if inspiration_silhouette == "full_body":
             base_combinations = [
-                (item,) for item in items if _resolve(item) == "all-body"
+                (item,) for item in items if _is_one_piece_item(item)
             ]
         elif inspiration_silhouette == "separates":
             base_combinations = [
                 (top, bottom)
-                for top in items if _resolve(top) == "tops"
-                for bottom in items if _resolve(bottom) == "bottoms"
+                for top in tops
+                for bottom in bottoms
             ]
         else:
             base_combinations = []
@@ -1583,11 +1915,12 @@ def match_inspiration(
     def score_combo(combo: Sequence[WardrobeItem], style: str) -> float:
         core_items = [
             item for item in combo
-            if _resolve(item) in {"tops", "bottoms", "all-body"}
+            if _inspiration_role(item) in {"top", "bottom", "one-piece", "outerwear"}
         ] or list(combo)
         finishing_items = [
             item for item in combo
-            if _resolve(item) in FINISHING_CATEGORIES
+            if _inspiration_category(item) in FINISHING_CATEGORIES
+            and _inspiration_category(item) != "outerwear"
         ]
         mean_embedding = np.mean([item.embedding for item in core_items], axis=0)
         norm = float(np.linalg.norm(mean_embedding))
@@ -1617,10 +1950,14 @@ def match_inspiration(
                           - inspiration_formality) / 3.0, 1.0)
             if inspiration_formality is not None else 0.5
         )
-        categories = {_resolve(item) for item in combo}
-        has_full_body = "all-body" in categories
-        has_separates = "tops" in categories and "bottoms" in categories
-        if inspiration_silhouette == "full_body":
+        roles = {_inspiration_role(item) for item in combo}
+        has_full_body = "one-piece" in roles
+        has_separates = "top" in roles and "bottom" in roles
+        if inspiration_structure == "one-piece":
+            silhouette_fit = 1.0 if has_full_body else 0.0
+        elif inspiration_structure == "two-piece":
+            silhouette_fit = 1.0 if has_separates else 0.0
+        elif inspiration_silhouette == "full_body":
             silhouette_fit = 1.0 if has_full_body else 0.15 if has_separates else 0.35
         elif inspiration_silhouette == "separates":
             silhouette_fit = (
@@ -1639,7 +1976,7 @@ def match_inspiration(
             else 0.0 if normalized_inspiration_style and normalized_style
             else 0.5
         )
-        score = (
+        reference_score = (
             0.10 * whole_look_fit
             + 0.24 * slot_visual_fit
             + 0.24 * palette_fit
@@ -1648,6 +1985,48 @@ def match_inspiration(
             + 0.12 * silhouette_fit
             + 0.12 * finishing_fit
         )
+        from inference.fashion_compatibility import assess_fashion_compatibility
+        from inference.stylista_recommender import harmony
+
+        resolved_categories = [
+            _inspiration_category(item) or "" for item in combo
+        ]
+        category_names = [
+            "Outerwear" if category == "outerwear" else item.category_name
+            for item, category in zip(combo, resolved_categories)
+        ]
+        fashion_fit = assess_fashion_compatibility(
+            category_names,
+            resolved_categories,
+            item_labels=[item.label for item in combo],
+            item_styles=[item.style_name for item in combo],
+            model_labels=[item.model_label for item in combo],
+        )
+        fusion_inspiration = _normalize(inspiration_style or "") == "fusion"
+        if fashion_fit.hard_issues and not fusion_inspiration:
+            return 0.0
+        fashion_score = 0.62 if fashion_fit.hard_issues else fashion_fit.score
+        pairs = list(combinations(combo, 2))
+        color_harmony = float(np.mean([
+            harmony(
+                _hex_rgb((first.color_palette_hexes or (first.color_hex,))[0]),
+                _hex_rgb((second.color_palette_hexes or (second.color_hex,))[0]),
+            )[0]
+            for first, second in pairs
+        ])) if pairs else 0.75
+        pair_embedding_fit = float(np.mean([
+            (float(np.dot(
+                first.embedding / max(float(np.linalg.norm(first.embedding)), 1e-12),
+                second.embedding / max(float(np.linalg.norm(second.embedding)), 1e-12),
+            )) + 1.0) / 2.0
+            for first, second in pairs
+        ])) if pairs else 0.5
+        internal_compatibility = (
+            0.45 * color_harmony
+            + 0.45 * fashion_score
+            + 0.10 * pair_embedding_fit
+        )
+        score = 0.72 * reference_score + 0.28 * internal_compatibility
         item_ids = frozenset(item.item_id for item in combo)
         if item_ids in feedback.disliked:
             score -= 0.35
@@ -1660,7 +2039,7 @@ def match_inspiration(
                 combo,
                 "",
                 style,
-                [_resolve(item) or "" for item in combo],
+                [_inspiration_category(item) or "" for item in combo],
                 feedback,
             ),
             -0.04,
@@ -1670,12 +2049,20 @@ def match_inspiration(
 
     ranked_outfits = []
     for combo, style in outfit_options:
+        combo_layers = {
+            layer_slot
+            for item in combo
+            if (layer_slot := _inspiration_layer_slot(item)) is not None
+        }
+        if not required_layer_slots.issubset(combo_layers):
+            continue
         score = score_combo(combo, style)
-        ranked_outfits.append((
-            score,
-            [item.item_id for item in combo],
-            style,
-        ))
+        if score >= MIN_INSPIRATION_OUTFIT_SCORE:
+            ranked_outfits.append((
+                score,
+                [item.item_id for item in combo],
+                style,
+            ))
 
     not_disliked = [
         option for option in ranked_outfits
@@ -1687,78 +2074,93 @@ def match_inspiration(
     best_option = max(ranked_outfits, default=(0.0, [], ""), key=lambda option: option[0])
     suggested = best_option[1]
     suggested_style = best_option[2]
-    selected_items = [
-        items_by_id[item_id] for item_id in suggested if item_id in items_by_id
-    ]
-    active_categories = {_resolve(item) for item in selected_items}
+    ranked_groups: list[tuple[str, list[dict]]] = []
+    for category, entries in by_category.items():
+        ranked_entries = sorted(
+            (entry for entry in entries if entry["color_eligible"]),
+            key=lambda entry: entry["similarity"],
+            reverse=True,
+        )
+        if not ranked_entries:
+            continue
+        ranked_groups.append((category, ranked_entries))
 
-    def replace_in_combo(category: str, replacement: WardrobeItem):
-        if category == "all-body":
-            retained = [
-                item for item in selected_items
-                if _resolve(item) not in {"tops", "bottoms", "all-body"}
-            ]
-        elif category in {"tops", "bottoms"}:
-            retained = [
-                item for item in selected_items
-                if _resolve(item) not in {category, "all-body"}
-            ]
-        else:
-            retained = [
-                item for item in selected_items if _resolve(item) != category
-            ]
-        combo = (*retained, replacement)
-        return combo if _is_valid(combo) else None
+    def match_slot(category: str) -> str:
+        if category in TOP_INSPIRATION_CATEGORIES | {"outerwear"}:
+            return "upper"
+        if category in BOTTOM_INSPIRATION_CATEGORIES:
+            return "lower"
+        if category in {"all-body", "dresses", "gown", "suit"}:
+            return "whole"
+        return "finishing"
+
+    per_slot_limit = min(
+        max(1, per_category),
+        MAX_INSPIRATION_MATCHES_PER_SLOT,
+    )
+    selected_by_category: dict[str, set[int]] = {}
+    selected_by_slot: dict[str, int] = {}
+    ranked_matches = sorted(
+        (
+            (entry["similarity"], category, entry)
+            for category, entries in ranked_groups
+            for entry in entries
+            if entry["similarity"] >= close_match_threshold
+        ),
+        key=lambda candidate: candidate[0],
+        reverse=True,
+    )
+    selected_total = 0
+    for _, category, entry in ranked_matches:
+        if selected_total >= MAX_INSPIRATION_MATCHES_TOTAL:
+            break
+        slot = match_slot(category)
+        if selected_by_slot.get(slot, 0) >= per_slot_limit:
+            continue
+        selected_by_category.setdefault(category, set()).add(entry["item_id"])
+        selected_by_slot[slot] = selected_by_slot.get(slot, 0) + 1
+        selected_total += 1
 
     groups = []
-    for category, entries in by_category.items():
-        ranked_entries = []
-        for entry in entries:
-            item = items_by_id[entry["item_id"]]
-            swap_combo = (
-                replace_in_combo(category, item)
-                if category in active_categories
-                else None
-            )
-            if category in active_categories and swap_combo is None:
-                continue
-            combined_score = (
-                0.65 * entry["similarity"]
-                + 0.35 * score_combo(swap_combo, suggested_style)
-                if swap_combo is not None
-                else entry["similarity"]
-            )
-            ranked_entries.append((combined_score, entry))
-        ranked_entries.sort(key=lambda result: result[0], reverse=True)
-        matches = []
-        retained = ranked_entries[:per_category]
-        retained_ids = {entry["item_id"] for _, entry in retained}
-        retained.extend(
-            (score, entry)
-            for score, entry in ranked_entries[per_category:]
-            if entry["similarity"] >= close_match_threshold
-            and entry["item_id"] not in retained_ids
-        )
-        for _, entry in retained:
-            matches.append({
-                **entry,
-                "match_type": (
-                    "close_match"
-                    if entry["similarity"] >= close_match_threshold
-                    else "alternative"
-                ),
-            })
+    for category, ranked_entries in ranked_groups:
+        selected_ids = selected_by_category.get(category)
+        if not selected_ids:
+            continue
+        matches = [
+            {**entry, "match_type": "close_match"}
+            for entry in ranked_entries
+            if entry["item_id"] in selected_ids
+        ]
         if not matches:
             continue
-        best_similarity = max(entry["similarity"] for entry in entries)
+        best_similarity = max(entry["similarity"] for entry in matches)
         groups.append({
             "category": category,
             "best_similarity": best_similarity,
-            "has_close_match": best_similarity >= close_match_threshold,
+            "has_close_match": True,
             "matches": matches,
         })
     groups.sort(key=lambda group: group["best_similarity"], reverse=True)
-    return {"groups": groups, "suggested_outfit_item_ids": suggested}
+    return {
+        "groups": groups,
+        "suggested_outfit_item_ids": suggested,
+        "detected_layering_slots": sorted(detected_layers),
+        "missing_layering_slots": missing_layering_slots,
+        "diagnostics": [
+            {
+                "item_id": entry["item_id"],
+                "label": entry["label"],
+                "category": category,
+                "color_score": round(entry["color_score"], 4),
+                "category_score": round(entry["category_score"], 4),
+                "clip_score": round(entry["clip_score"], 4),
+                "total_score": round(entry["similarity"], 4),
+                "eligible": bool(entry["color_eligible"]),
+            }
+            for category, entries in by_category.items()
+            for entry in entries
+        ],
+    }
 
 
 def zero_shot_category(

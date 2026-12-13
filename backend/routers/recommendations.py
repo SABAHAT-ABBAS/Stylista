@@ -315,16 +315,19 @@ def _inspiration_wardrobe_embeddings(
     rows: list[tuple[ClothingItem, str]],
     wardrobe_items,
 ):
-    """Re-embed closet cut-outs with the same full-frame preprocessing as inspiration."""
+    """Embed tight, garment-aligned wardrobe crops against inspiration regions."""
     from dataclasses import replace
 
     from PIL import Image, ImageOps
 
     from inference.clip_inference import ClipInferenceError, extract_clip_embeddings_from_images
+    from inference.outfit_composer import slot_for
+    from preprocessing.extract_colors import extract_dominant_colors_from_rgba
 
     rows_by_id = {item.ItemId: item for item, _ in rows}
     image_ids = []
     images = []
+    palettes_by_id = {}
     try:
         for wardrobe_item in wardrobe_items:
             row = rows_by_id[wardrobe_item.item_id]
@@ -334,24 +337,123 @@ def _inspiration_wardrobe_embeddings(
                     f"Image for wardrobe item {wardrobe_item.item_id} is unavailable."
                 )
             digest = file_digest(image_path)
-            cutout = CUTOUT_DIRECTORY / f"{row.ItemId}-{digest}.png"
-            source_path = cutout if cutout.is_file() else image_path
-            with Image.open(source_path) as source:
-                images.append(ImageOps.exif_transpose(source).copy())
+            slot = slot_for(wardrobe_item.category_name, row.ItemName or "")
+            generated_cutout = (
+                CUTOUT_DIRECTORY
+                / f"{row.ItemId}-{digest[:16]}-{slot}-inspiration.png"
+            )
+            cutout_paths = (
+                generated_cutout,
+                CUTOUT_DIRECTORY
+                / f"{row.ItemId}-{digest[:16]}-{slot}-garment3.png",
+                CUTOUT_DIRECTORY
+                / f"{row.ItemId}-{digest[:16]}-{slot}-garment2.png",
+                CUTOUT_DIRECTORY / f"{row.ItemId}-{digest}-crop2.png",
+                CUTOUT_DIRECTORY / f"{row.ItemId}-{digest}.png",
+            )
+            image = None
+            for cutout_path in cutout_paths:
+                if not cutout_path.is_file():
+                    continue
+                try:
+                    with Image.open(cutout_path) as source:
+                        image = ImageOps.exif_transpose(source).copy()
+                    break
+                except (OSError, ValueError) as exc:
+                    logger.warning(
+                        "Ignoring invalid inspiration cutout for item %s at %s: %s",
+                        row.ItemId,
+                        cutout_path.name,
+                        exc,
+                    )
+
+            if image is None:
+                try:
+                    from inference.garment_extraction import extract_garment
+
+                    image = extract_garment(
+                        image_path.read_bytes(),
+                        slot,
+                        use_ai_fill=False,
+                    )
+                except (ImportError, OSError, RuntimeError, ValueError) as exc:
+                    logger.warning(
+                        "Could not crop wardrobe item %s (%s) for inspiration "
+                        "matching; using its original photo: %s",
+                        row.ItemId,
+                        wardrobe_item.category_name,
+                        exc,
+                    )
+                    with Image.open(image_path) as source:
+                        image = ImageOps.exif_transpose(source).copy()
+                else:
+                    temporary = generated_cutout.with_suffix(".tmp.png")
+                    try:
+                        CUTOUT_DIRECTORY.mkdir(parents=True, exist_ok=True)
+                        image.save(temporary, format="PNG")
+                        temporary.replace(generated_cutout)
+                    except OSError as exc:
+                        logger.warning(
+                            "Could not cache inspiration cutout for item %s: %s",
+                            row.ItemId,
+                            exc,
+                        )
+                    finally:
+                        temporary.unlink(missing_ok=True)
+            if "A" in image.getbands():
+                alpha = image.getchannel("A")
+                has_transparency = alpha.getextrema()[0] < 255
+                alpha.close()
+                if has_transparency:
+                    try:
+                        palettes_by_id[wardrobe_item.item_id] = (
+                            extract_dominant_colors_from_rgba(image)
+                        )
+                    except ValueError as exc:
+                        logger.warning(
+                            "Could not extract foreground colors for inspiration "
+                            "item %s: %s",
+                            row.ItemId,
+                            exc,
+                        )
+            images.append(image)
             image_ids.append(wardrobe_item.item_id)
         embeddings = extract_clip_embeddings_from_images(
             images,
             preserve_frame=True,
+            trim_transparent=True,
         )
     finally:
         for image in images:
             image.close()
 
     by_id = dict(zip(image_ids, embeddings))
-    return [
-        replace(item, embedding=by_id[item.item_id])
-        for item in wardrobe_items
-    ]
+    updated = []
+    for item in wardrobe_items:
+        colors = palettes_by_id.get(item.item_id)
+        if colors:
+            weights = np.asarray(
+                [max(0.0, float(color.get("percentage", 0.0))) for color in colors],
+                dtype=np.float32,
+            )
+            if float(weights.sum()) <= 0:
+                weights.fill(1.0 / len(weights))
+            else:
+                weights /= weights.sum()
+            item = replace(
+                item,
+                color_hex=colors[0]["hex"],
+                color_name=colors[0]["name"],
+                color_palette_hexes=tuple(color["hex"] for color in colors),
+                color_palette_names=tuple(color["name"] for color in colors),
+                color_palette_rgb=tuple(
+                    tuple(int(channel) for channel in color["rgb"])
+                    for color in colors
+                ),
+                color_palette_weights=tuple(float(weight) for weight in weights),
+            )
+        updated.append(replace(item, embedding=by_id[item.item_id]))
+    return updated
 
 
 def _feedback_profile(
@@ -793,6 +895,18 @@ async def match_inspiration_photo(
     try:
         all_rows = _user_items(db, current_user.UserId)
         rows = _available_user_items(all_rows)
+        laundry_item_ids = [
+            row[0].ItemId
+            for row in all_rows
+            if getattr(row[0], "IsInLaundry", False)
+        ]
+        logger.debug(
+            "Inspiration wardrobe loaded: total=%d available=%d "
+            "filtered_in_laundry_item_ids=%s",
+            len(all_rows),
+            len(rows),
+            laundry_item_ids,
+        )
         if not rows:
             return InspirationResponse(
                 groups=[], suggested_outfit_item_ids=[],
@@ -808,13 +922,27 @@ async def match_inspiration_photo(
         from inference.inspiration_features import (
             InspirationFeatureError,
             extract_inspiration_features,
+            normalize_color_family,
         )
 
         try:
-            items, _ = _wardrobe_items(rows)
+            items, skipped_items = _wardrobe_items(rows)
+            if skipped_items:
+                logger.debug(
+                    "Inspiration wardrobe items skipped because their images are "
+                    "unavailable: item_ids=%s",
+                    skipped_items,
+                )
             from ml_gate import run_heavy
 
             inspiration = await run_heavy(extract_inspiration_features, query_path)
+            logger.debug(
+                "Inspiration regions detected: regions=%s silhouette=%s "
+                "layering_slots=%s",
+                sorted(inspiration.embeddings),
+                inspiration.silhouette,
+                inspiration.layering_slots,
+            )
             items = await run_heavy(
                 _inspiration_wardrobe_embeddings,
                 rows,
@@ -854,16 +982,74 @@ async def match_inspiration_photo(
             inspiration_color_hexes=query_colors,
             inspiration_region_embeddings=inspiration.embeddings,
             inspiration_region_palettes=inspiration.palettes,
+            inspiration_region_palette_names=inspiration.palette_names,
             inspiration_region_palette_weights=inspiration.palette_weights,
             inspiration_silhouette=inspiration.silhouette,
+            inspiration_structure=inspiration.structure,
+            inspiration_garments=inspiration.garments,
             inspiration_formality=inspiration_formality,
             inspiration_style=inspiration_style,
+            inspiration_layering_slots=inspiration.layering_slots,
             feedback=_feedback_profile(db, current_user.UserId, items),
         )
-        has_close = any(group["has_close_match"] for group in result["groups"])
-        message = "" if has_close else (
-            "No close match in your wardrobe; showing the most similar alternatives."
+        diagnostics = result.pop("diagnostics", [])
+        rows_by_id = {row.ItemId: (row, category) for row, category in rows}
+        for entry in diagnostics:
+            wardrobe_row = rows_by_id.get(entry["item_id"])
+            if wardrobe_row is None:
+                continue
+            row, category_name = wardrobe_row
+            entry.update({
+                "name": row.ItemName,
+                "database_category": category_name,
+                "subcategory": getattr(row, "ModelLabel", None),
+                "color": row.Color,
+                "season": row.Season,
+                "laundry_status": (
+                    "in_laundry" if getattr(row, "IsInLaundry", False)
+                    else "available"
+                ),
+            })
+        detected_colors = {
+            region: [
+                {
+                    "family": normalize_color_family(name),
+                    "hex": color,
+                }
+                for color, name in zip(
+                    inspiration.palettes.get(region, ()),
+                    inspiration.palette_names.get(region, ()),
+                )
+            ]
+            for region in inspiration.palettes
+        }
+        print(
+            "Inspiration match "
+            + json.dumps(
+                {
+                    "structure": inspiration.structure,
+                    "structure_scores": {
+                        key: round(value, 4)
+                        for key, value in inspiration.structure_scores.items()
+                    },
+                    "garments": inspiration.garments,
+                    "layers": inspiration.layering_slots,
+                    "colors": detected_colors,
+                    "wardrobe_scores": diagnostics,
+                },
+                separators=(",", ":"),
+            ),
+            flush=True,
         )
+        message = ""
+        if not result["groups"]:
+            message = (
+                "No wardrobe pieces met the close-match threshold. "
+                "Try another inspiration photo or add more wardrobe items."
+            )
+        if result["missing_layering_slots"]:
+            missing = ", ".join(result["missing_layering_slots"])
+            message = f"{message} No close wardrobe match was found for the detected {missing} layer."
         return InspirationResponse(**result, message=message)
     finally:
         query_path.unlink(missing_ok=True)

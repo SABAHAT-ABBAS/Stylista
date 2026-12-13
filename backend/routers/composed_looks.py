@@ -24,7 +24,7 @@ if str(ML_DIR) not in sys.path:
 UPLOAD_DIRECTORY = Path(__file__).resolve().parents[1] / "uploads"
 CUTOUT_DIRECTORY = UPLOAD_DIRECTORY / "cutouts"
 LOOK_DIRECTORY = UPLOAD_DIRECTORY / "styled_looks"
-COMPOSER_VERSION = "c13"
+COMPOSER_VERSION = "c14"
 
 
 class StyledLookRequest(BaseModel):
@@ -52,7 +52,7 @@ def _cutout(item: ClothingItem, category: str = ""):
     from inference.outfit_composer import slot_for
 
     slot = slot_for(category, item.ItemName or "")
-    garment = CUTOUT_DIRECTORY / f"{item.ItemId}-{digest[:16]}-{slot}-garment2.png"
+    garment = CUTOUT_DIRECTORY / f"{item.ItemId}-{digest[:16]}-{slot}-garment3.png"
     if garment.is_file() and _is_transparent_cutout(garment):
         with Image.open(garment) as image:
             return image.convert("RGBA"), digest

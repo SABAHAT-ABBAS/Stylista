@@ -592,6 +592,8 @@ export interface InspirationResult {
     matches: InspirationMatch[];
   }[];
   suggested_outfit_item_ids: number[];
+  detected_layering_slots: string[];
+  missing_layering_slots: string[];
   message: string;
   note: string;
 }

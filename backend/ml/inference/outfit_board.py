@@ -7,21 +7,20 @@ smaller pieces (layer, hijab/dupatta, bag, shoes) stack in a right column.
 """
 from __future__ import annotations
 
-from PIL import Image, ImageFilter
+from PIL import Image
 
 from inference.outfit_composer import slot_for
 
 BOARD_W, BOARD_H = 900, 1200
 MARGIN = 44
-BACKGROUND = (246, 242, 236)
+BACKGROUND = (245, 243, 239)
 SIDE_ORDER = ["dupatta", "layer", "scarf", "hijab", "accessory", "bag", "shoes"]
-SIDE_WEIGHT = {"layer": 3.0, "dupatta": 2.4, "scarf": 2.0, "hijab": 2.0, "accessory": 1.0, "bag": 1.5, "shoes": 1.2}
-MAX_UPSCALE = 2.5
+MAX_UPSCALE = 3.5
 
 
 def _tight(image: Image.Image) -> Image.Image:
     image = image.convert("RGBA")
-    box = image.getchannel("A").point(lambda v: 255 if v > 20 else 0).getbbox()
+    box = image.getchannel("A").point(lambda v: 255 if v > 1 else 0).getbbox()
     return image.crop(box) if box else image
 
 
@@ -46,11 +45,6 @@ def _paste(
         y = y0
     else:
         y = y0 + (y1 - y0 - fitted.height) // 2
-    alpha = fitted.getchannel("A")
-    shadow = Image.new("RGBA", fitted.size, (60, 45, 35, 0))
-    shadow.putalpha(alpha.point(lambda v: int(v * 0.22)))
-    shadow = shadow.filter(ImageFilter.GaussianBlur(10))
-    canvas.alpha_composite(shadow, (x + 6, y + 10))
     canvas.alpha_composite(fitted, (x, y))
     return fitted, x, y
 
@@ -144,12 +138,6 @@ def _wear_layer(top: Image.Image, layer: Image.Image, mode: str = "editorial") -
     opened = layer.copy()
     opened.putalpha(Image.fromarray(alpha.astype(np.uint8)))
 
-    shade = Image.new("RGBA", opened.size, (40, 30, 25, 0))
-    shade.putalpha(opened.getchannel("A").point(lambda v: int(v * 0.28)))
-    worn.alpha_composite(
-        shade.filter(ImageFilter.GaussianBlur(7)),
-        (layer_x, layer_offset_y + 4),
-    )
     worn.alpha_composite(opened, (layer_x, layer_offset_y))
     return worn
 
@@ -160,7 +148,7 @@ def compose_board(
 ) -> Image.Image:
     """Lay the main garments together and arrange accessories alongside them."""
     canvas = Image.new("RGBA", (BOARD_W, BOARD_H), BACKGROUND + (255,))
-    tops, bottoms, bodies, layers, hijabs, scarves, side = [], [], [], [], [], [], []
+    tops, bottoms, bodies, layers, side = [], [], [], [], []
     coat_layers: list[tuple[Image.Image, str]] = []
     normalized_pieces = []
     for piece in pieces:
@@ -206,10 +194,8 @@ def compose_board(
             bottoms.append(image)
         elif slot == "layer":
             layers.append((image, item_name, category))
-        elif slot == "hijab":
-            hijabs.append(image)
-        elif slot == "scarf":
-            scarves.append(image)
+        elif slot in ("hijab", "scarf"):
+            side.append((slot, image))
         else:
             side.append((slot, image))
 
@@ -276,32 +262,37 @@ def compose_board(
         image, _ = coat_layers.pop(0)
         main_top = ("top", image)
     if main_body is None and main_top is None and main_bottom is None and side:
-        slot, image = side.pop(0)
-        main_top = (slot, image)
-
-    if main_body is None and main_top is None:
-        side += [("hijab", image) for image in hijabs]
-        side += [("scarf", image) for image in scarves]
-        hijabs.clear()
-        scarves.clear()
+        main_index = next(
+            (
+                index for index, (slot, _) in enumerate(side)
+                if slot not in ("dupatta", "scarf", "hijab")
+            ),
+            None,
+        )
+        if main_index is not None:
+            slot, image = side.pop(main_index)
+            main_top = ("top", image)
 
     left, right = MARGIN, BOARD_W - MARGIN
     if side:
-        right = int(BOARD_W * 0.62)
+        right = int(BOARD_W * 0.60)
     top_y, bottom_y = MARGIN, BOARD_H - MARGIN
 
     base_placement: tuple[Image.Image, int, int] | None = None
     if side:
         side.sort(key=lambda entry: SIDE_ORDER.index(entry[0]) if entry[0] in SIDE_ORDER else 3)
-        gap = 22
         x0, x1 = right + 24, BOARD_W - MARGIN
-        weights = [SIDE_WEIGHT.get(slot, 1.2) for slot, _ in side]
-        usable = (bottom_y - top_y) - gap * (len(side) - 1)
-        y = top_y
-        for (slot, image), weight in zip(side, weights):
-            height = int(usable * weight / sum(weights))
-            _paste(canvas, image, (x0, y, x1, y + height))
-            y += height + gap
+        usable = bottom_y - top_y
+        if len(side) == 1:
+            item_height = int(usable * 0.42)
+            y = top_y + int(usable * 0.18)
+            _paste(canvas, side[0][1], (x0, y, x1, y + item_height))
+        else:
+            gap = min(28, max(16, int(usable * 0.025)))
+            item_height = (usable - gap * (len(side) - 1)) // len(side)
+            for index, (_, image) in enumerate(side):
+                y = top_y + index * (item_height + gap)
+                _paste(canvas, image, (x0, y, x1, y + item_height))
 
     if main_body is not None:
         base_placement = _paste(canvas, main_body, (left, top_y, right, bottom_y))
@@ -365,22 +356,5 @@ def compose_board(
                 (x, anchor_y, x + opened.width, anchor_y + opened.height),
                 valign="top",
             )
-
-    head_box = (
-        left + int(main_width * 0.27),
-        top_y + int(outfit_height * 0.015),
-        right - int(main_width * 0.27),
-        top_y + int(outfit_height * 0.19),
-    )
-    scarf_box = (
-        left + int(main_width * 0.20),
-        top_y + int(outfit_height * 0.15),
-        right - int(main_width * 0.20),
-        top_y + int(outfit_height * 0.255),
-    )
-    for hijab in hijabs:
-        _paste(canvas, hijab, head_box, valign="top")
-    for scarf in scarves:
-        _paste(canvas, scarf, scarf_box, valign="top")
 
     return canvas.convert("RGB")

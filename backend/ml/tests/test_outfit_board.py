@@ -54,6 +54,9 @@ class OutfitBoardTests(unittest.TestCase):
         self.assertEqual("bottom", slot_for("Bottoms"))
         self.assertEqual("top", slot_for("Tops", "Button-down shirt"))
         self.assertEqual("layer", slot_for("Tops", "Knit sweater"))
+        self.assertEqual("layer", slot_for("Tops", "Hoodie"))
+        self.assertEqual("layer", slot_for("Tops", "Sleeveless vest"))
+        self.assertEqual("layer", slot_for("Tops", "Shrug"))
         self.assertEqual((60, 80), _tight(top).size)
 
         board = compose_board([("Tops", top), ("Bottoms", bottom)])
@@ -86,6 +89,8 @@ class OutfitBoardTests(unittest.TestCase):
         self.assertEqual("accessory", slot_for("Accessories"))
         self.assertEqual("scarf", slot_for("Scarves"))
         self.assertEqual("scarf", slot_for("Accessories", "Wool muffler"))
+        self.assertEqual("scarf", slot_for("Accessories", "Printed shawl"))
+        self.assertEqual("hijab", slot_for("Headwear"))
 
         board = compose_board(pieces)
         pixels = set(board.getdata())
@@ -94,6 +99,16 @@ class OutfitBoardTests(unittest.TestCase):
                 any(max(abs(pixel[index] - color[index]) for index in range(3)) <= 10 for pixel in pixels),
                 f"Expected a rendered color close to {color}",
             )
+        self.assertGreater(color_bounds(board, palette["Hijab"])[0], int(900 * 0.62))
+        self.assertGreater(color_bounds(board, palette["Scarves"])[0], int(900 * 0.62))
+
+    def test_tight_crop_includes_a_disconnected_collar_component(self):
+        garment = Image.new("RGBA", (100, 140), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(garment)
+        draw.rectangle((20, 25, 79, 125), fill=(240, 230, 210, 255))
+        draw.rectangle((35, 5, 64, 18), fill=(240, 230, 210, 255))
+
+        self.assertEqual((60, 121), _tight(garment).size)
 
     def test_outerwear_layers_over_inner_top_and_bottom(self):
         red_top = Image.new("RGBA", (100, 140), (0, 0, 0, 0))
@@ -282,7 +297,7 @@ class OutfitBoardTests(unittest.TestCase):
         )
         self.assertTrue(color_bounds(board, (35, 80, 170)))
 
-    def test_editorial_board_wears_layers_hijab_and_muffler_with_the_base_outfit(self):
+    def test_editorial_board_keeps_hijab_and_muffler_in_the_side_column(self):
         shirt = Image.new("RGBA", (60, 100), (0, 0, 0, 0))
         ImageDraw.Draw(shirt).rectangle((12, 8, 47, 90), fill=(210, 35, 52, 255))
         jeans = Image.new("RGBA", (60, 120), (0, 0, 0, 0))
@@ -323,13 +338,11 @@ class OutfitBoardTests(unittest.TestCase):
             )
 
         self.assertTrue(contains_color((205, 115, 35), (250, 300, 650, 700)))
-        self.assertTrue(contains_color((210, 35, 52), (350, 300, 550, 650)))
-        self.assertTrue(contains_color((130, 55, 155), (150, 44, 750, 350)))
-        self.assertTrue(contains_color((30, 145, 160), (150, 120, 750, 500)))
+        self.assertTrue(contains_color((210, 35, 52), (100, 300, 500, 700)))
         hijab_bounds = color_bounds((130, 55, 155))
         muffler_bounds = color_bounds((30, 145, 160))
-        self.assertLess(hijab_bounds[3], 380, "Hijab should stay near the head and shoulders.")
-        self.assertLess(muffler_bounds[3], 430, "Muffler should stay near the neckline.")
+        self.assertGreaterEqual(hijab_bounds[0], 582)
+        self.assertGreaterEqual(muffler_bounds[0], 582)
 
     def test_blazer_and_cardigan_layer_over_the_shirt_in_wear_order(self):
         shirt = Image.new("RGBA", (70, 100), (0, 0, 0, 0))

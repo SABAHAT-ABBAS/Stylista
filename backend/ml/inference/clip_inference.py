@@ -81,6 +81,7 @@ def extract_clip_embeddings_from_images(
     images: Sequence[Image.Image],
     *,
     preserve_frame: bool = False,
+    trim_transparent: bool = False,
 ) -> np.ndarray:
     if not images:
         raise ClipInferenceError("At least one clothing image is required.")
@@ -88,6 +89,16 @@ def extract_clip_embeddings_from_images(
     rgb_images = []
     for image in images:
         rgba = image.convert("RGBA")
+        if trim_transparent:
+            alpha = rgba.getchannel("A")
+            visible = alpha.point(lambda value: 255 if value > 20 else 0)
+            box = visible.getbbox()
+            visible.close()
+            alpha.close()
+            if box:
+                cropped = rgba.crop(box)
+                rgba.close()
+                rgba = cropped
         rgb = Image.new("RGB", rgba.size, "white")
         alpha = rgba.getchannel("A")
         try:

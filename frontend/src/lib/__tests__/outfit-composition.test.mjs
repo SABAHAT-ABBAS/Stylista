@@ -75,7 +75,7 @@ test('flat-lay keeps core garments and all finishing pieces in separate bounded 
   }
 });
 
-test('places outerwear and neckwear over the main outfit in the default board layout', () => {
+test('places outerwear over the outfit and neckwear in the side column', () => {
   const selected = [
     item(1, 'Tops', 'Cotton shirt'),
     item(2, 'Bottoms', 'Jeans'),
@@ -89,10 +89,30 @@ test('places outerwear and neckwear over the main outfit in the default board la
   const muffler = positions.find((position) => position.item.ItemId === 5);
 
   assert.equal(slotFor(selected[4]), 'scarf');
+  assert.equal(slotFor(item(6, 'Accessories', 'Printed shawl')), 'scarf');
+  assert.equal(slotFor(item(7, 'Headwear')), 'hijab');
   assert.ok(jacket.left < 69);
-  assert.ok(hijab.left < 69);
-  assert.ok(muffler.left < 69);
+  assert.ok(hijab.left >= 69);
+  assert.ok(muffler.left >= 69);
   assert.ok(jacket.zIndex > 2);
-  assert.ok(hijab.top < jacket.top);
-  assert.ok(muffler.top > hijab.top);
+  assert.ok(hijab.left >= jacket.left + jacket.width);
+  assert.ok(muffler.left >= jacket.left + jacket.width);
+});
+
+test('preserves a top-category hoodie as a separate layer over the base top', () => {
+  const selected = [
+    item(1, 'Tops', 'Cotton shirt'),
+    item(2, 'Bottoms', 'Jeans'),
+    item(3, 'Tops', 'Lightweight hoodie'),
+  ];
+  const positions = layoutFlatLay(selected);
+  const baseTop = positions.find((position) => position.item.ItemId === 1);
+  const hoodie = positions.find((position) => position.item.ItemId === 3);
+
+  assert.equal(slotFor(selected[2]), 'layer');
+  assert.equal(slotFor(item(4, 'Tops', 'Sleeveless vest')), 'layer');
+  assert.equal(slotFor(item(5, 'Tops', 'Short shrug')), 'layer');
+  assert.ok(baseTop);
+  assert.ok(hoodie);
+  assert.ok(hoodie.zIndex > baseTop.zIndex);
 });
