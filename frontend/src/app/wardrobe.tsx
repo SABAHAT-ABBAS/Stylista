@@ -71,6 +71,14 @@ const SORT_OPTIONS: { label: string; value: ClothingSortOrder }[] = [
   { label: 'Name Z–A', value: 'name-desc' },
 ];
 
+const CLOTHING_STYLE_OPTIONS = [
+  ['casual', 'Casual'],
+  ['semi-formal', 'Semi-formal'],
+  ['formal', 'Formal'],
+  ['festive', 'Festive'],
+  ['bridal', 'Bridal'],
+] as const;
+
 const CATEGORY_NOUNS: Record<string, string> = {
   Tops: 'top',
   Bottoms: 'trousers',
@@ -134,6 +142,7 @@ export default function WardrobeScreen() {
   const [recentEditId, setRecentEditId] = useState<number | null>(null);
   const [recentEditName, setRecentEditName] = useState('');
   const [recentEditCategoryId, setRecentEditCategoryId] = useState<number | null>(null);
+  const [recentEditStyle, setRecentEditStyle] = useState('');
   const [recentEditSeason, setRecentEditSeason] =
     useState<'summer' | 'winter' | 'all_seasons'>('all_seasons');
   const [recentSavingIds, setRecentSavingIds] = useState<Set<number>>(
@@ -620,6 +629,7 @@ export default function WardrobeScreen() {
     setRecentEditId(item.ItemId);
     setRecentEditName(item.ItemName ?? '');
     setRecentEditCategoryId(item.CategoryId);
+    setRecentEditStyle(item.Style ?? '');
     setRecentEditSeason(item.Season ?? 'all_seasons');
   }
 
@@ -627,6 +637,7 @@ export default function WardrobeScreen() {
     setRecentEditId(null);
     setRecentEditName('');
     setRecentEditCategoryId(null);
+    setRecentEditStyle('');
     setRecentEditSeason('all_seasons');
   }
 
@@ -641,6 +652,7 @@ export default function WardrobeScreen() {
       ? recentEditName.trim()
       : (item.ItemName ?? '').trim();
     const categoryId = isEditing ? recentEditCategoryId : item.CategoryId;
+    const itemStyle = isEditing ? recentEditStyle : item.Style;
     const itemSeason = isEditing ? recentEditSeason : item.Season;
 
     if (!trimmedName) {
@@ -658,7 +670,7 @@ export default function WardrobeScreen() {
         categoryId,
         itemName: trimmedName,
         color: item.Color ?? '',
-        style: item.Style ?? '',
+        style: itemStyle ?? '',
         season: itemSeason ?? 'all_seasons',
       });
       setRecentAdds((current) =>
@@ -1391,6 +1403,30 @@ export default function WardrobeScreen() {
                                 ]}
                               >
                                 {category.CategoryName}
+                              </Text>
+                            </Pressable>
+                          ))}
+                        </View>
+                        <Text style={styles.fieldLabel}>TYPE</Text>
+                        <View style={styles.recentCategoryList}>
+                          {CLOTHING_STYLE_OPTIONS.map(([value, label]) => (
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: recentEditStyle === value }}
+                              key={value}
+                              onPress={() => setRecentEditStyle(value)}
+                              style={[
+                                styles.categoryButton,
+                                recentEditStyle === value && styles.categoryButtonSelected,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.categoryText,
+                                  recentEditStyle === value && styles.categoryTextSelected,
+                                ]}
+                              >
+                                {label}
                               </Text>
                             </Pressable>
                           ))}
