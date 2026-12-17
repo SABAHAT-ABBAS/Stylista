@@ -2,6 +2,15 @@ export interface OutfitWithItemIds {
   item_ids: number[];
 }
 
+export function toggleItemId(
+  itemIds: readonly number[],
+  itemId: number,
+): number[] {
+  return itemIds.includes(itemId)
+    ? itemIds.filter((currentId) => currentId !== itemId)
+    : [...itemIds, itemId];
+}
+
 export function removeItemIds(
   itemIds: readonly number[],
   removedIds: readonly number[],

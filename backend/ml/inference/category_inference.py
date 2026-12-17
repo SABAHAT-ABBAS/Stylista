@@ -16,9 +16,54 @@ CATEGORIES = (
 )
 
 
-# Explicit mappings for the application categories verified against the
-# training category schema. Regional or descriptive categories are rejected
-# until a reviewed mapping is approved.
+# Regional and descriptive names are normalized here so every caller uses the
+# same application-category mapping.
+CATEGORY_ALIASES = {
+    "sari": "saree",
+    "saris": "saree",
+    "saree sari": "saree",
+    "wedding saree": "saree",
+    "bridal saree": "saree",
+    "wedding sari": "saree",
+    "bridal sari": "saree",
+    "skirts": "skirt",
+    "formal skirt": "skirt",
+    "formal skirts": "skirt",
+    "party skirt": "skirt",
+    "party skirts": "skirt",
+    "dress pants": "formal pants",
+    "formal trousers": "formal pants",
+    "tailored pants": "formal pants",
+    "tailored trousers": "formal pants",
+    "dressy pants": "formal pants",
+    "formal dressy pants": "formal pants",
+    "formal shirt": "formal shirt",
+    "formal shirts": "formal shirt",
+    "formal top": "formal top",
+    "formal tops": "formal top",
+    "party top": "party top",
+    "party tops": "party top",
+    "festive top": "festive top",
+    "festive tops": "festive top",
+    "festive kameez": "kameez",
+    "formal kameez": "kameez",
+    "formal embroidered kameez": "kameez",
+    "embroidered kameez": "kameez",
+    "sari blouse": "saree blouse",
+    "embroidered shalwar kameez": "shalwar kameez",
+    "formal embroidered shalwar kameez": "shalwar kameez",
+    "formal shalwar kameez": "shalwar kameez",
+    "wedding dupatta": "dupatta",
+    "wedding appropriate dupatta": "dupatta",
+    "shararas": "sharara",
+    "gharara pants": "gharara",
+    "ghararas": "gharara",
+    "party dress": "dress",
+    "party dresses": "dress",
+    "wedding lehenga": "lehenga",
+    "bridal lehenga": "lehenga",
+}
+
 EXPLICIT_CATEGORY_NAMES = {
     "tops": "tops",
     "top": "tops",
@@ -29,12 +74,18 @@ EXPLICIT_CATEGORY_NAMES = {
     "t shirt": "tops",
     "t shirts": "tops",
     "tee": "tops",
+    "formal shirt": "tops",
+    "formal top": "tops",
+    "party top": "tops",
+    "festive top": "tops",
     "bottoms": "bottoms",
     "bottom": "bottoms",
     "pants": "bottoms",
     "trousers": "bottoms",
     "jeans": "bottoms",
     "slacks": "bottoms",
+    "skirt": "bottoms",
+    "formal pants": "bottoms",
     "dresses": "all-body",
     "dress": "all-body",
     "kurti": "tops",
@@ -56,6 +107,8 @@ EXPLICIT_CATEGORY_NAMES = {
     "outer wear": "outerwear",
     # categories added with the V4 garment classifier
     "saree": "all-body",
+    "sharara": "bottoms",
+    "gharara": "bottoms",
     "saree blouse": "tops",
     "gown": "all-body",
     "sherwani": "all-body",
@@ -88,8 +141,15 @@ class CategoryInferenceError(ValueError):
     pass
 
 
+def normalize_category_name(category_name: str) -> str:
+    normalized = " ".join(
+        str(category_name).strip().lower().replace("-", " ").replace("/", " ").split()
+    )
+    return CATEGORY_ALIASES.get(normalized, normalized)
+
+
 def resolve_category(category_name: str) -> str:
-    normalized = " ".join(str(category_name).strip().lower().replace("-", " ").split())
+    normalized = normalize_category_name(category_name)
     direct = EXPLICIT_CATEGORY_NAMES.get(normalized)
     if direct is not None:
         return direct

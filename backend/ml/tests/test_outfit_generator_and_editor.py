@@ -471,6 +471,43 @@ class SelectionOutfitGeneratorTests(unittest.TestCase):
         self.assertEqual(set(selected), set(result["outfits"][0]["item_ids"]))
         self.assertEqual([], result["outfits"][0]["added_item_ids"])
 
+    def test_funeral_one_piece_generates_without_accessories(self):
+        wardrobe = [
+            _item(21, "Dresses", "Plain black modest dress", "#171717", "black", formality=1),
+            _item(22, "Bags", "Black handbag", "#171717", "black", formality=1),
+            _item(23, "Shoes", "Black formal shoes", "#171717", "black", formality=1),
+            _item(24, "Accessories", "Black glasses", "#171717", "black", formality=1),
+            _item(25, "Tops", "Gold embroidered bridal blouse", "#A08020", "gold", formality=3),
+        ]
+
+        result = generate_outfits_from_selection(
+            [21], wardrobe, _fake_predict, occasion="Funeral"
+        )
+
+        self.assertEqual(1, len(result["outfits"]))
+        self.assertEqual([21], result["outfits"][0]["item_ids"])
+        self.assertEqual([21], result["selected_item_ids"])
+        self.assertEqual([], result["missing_categories"])
+
+    def test_funeral_selection_omits_accessories_but_keeps_clothing_combination(self):
+        wardrobe = [
+            _item(31, "Tops", "Plain black blouse", "#171717", "black", formality=1),
+            _item(32, "Bottoms", "Plain black trousers", "#171717", "black", formality=1),
+            _item(33, "Bags", "Black handbag", "#171717", "black", formality=1),
+        ]
+
+        result = generate_outfits_from_selection(
+            [31, 33], wardrobe, _fake_predict, occasion="Funeral"
+        )
+
+        self.assertTrue(result["outfits"])
+        self.assertEqual([31], result["selected_item_ids"])
+        self.assertTrue(all(
+            set(outfit["item_ids"]) == {31, 32}
+            for outfit in result["outfits"]
+        ))
+        self.assertIn("accessories", result["message"])
+
     def test_alternative_shirts_with_pants_and_shoes_produce_exact_pairs_without_duplicates(self):
         wardrobe = [
             _item(1, "Tops", "Black Shirt", "#181818", "black"),

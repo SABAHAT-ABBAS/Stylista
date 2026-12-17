@@ -41,7 +41,6 @@ const OCCASIONS: OutfitOccasion[] = [
   'Party',
   'Wedding',
   'Funeral',
-  'Festive',
   'Travel',
 ];
 
@@ -501,7 +500,11 @@ export default function GeneratedOutfitsScreen() {
             </View>
           ) : cards.length === 0 ? (
             <View style={styles.stateCard}>
-              <Text style={styles.stateTitle}>More wardrobe pieces needed</Text>
+              <Text style={styles.stateTitle}>
+                {occasion === 'Funeral' && !error
+                  ? 'No suitable clothing combinations available'
+                  : 'More wardrobe pieces needed'}
+              </Text>
               <Text style={styles.stateHint}>
                 {message ||
                   'Your wardrobe does not currently have enough complementary pieces to form a complete outfit with your selection.'}

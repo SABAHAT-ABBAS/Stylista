@@ -2,7 +2,6 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,7 +14,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppNavigationDrawer } from '@/components/app-navigation-drawer';
 import { AuthMessage, authPalette as palette } from '@/components/auth-ui';
 import { AuthenticatedClothingImage } from '@/components/authenticated-clothing-image';
-import { OutfitFlatLay } from '@/components/outfit-flat-lay';
 import { removeItemIds, uniqueOutfitsByItems } from '@/lib/recommendation-results';
 import { slotFor } from '@/lib/outfit-body-layout';
 import { updateSuggestionVote, type SuggestionVote } from '@/lib/suggestion-feedback';
@@ -44,10 +42,8 @@ const BUILT_IN_OCCASIONS: OutfitOccasion[] = [
   'University',
   'Office',
   'Formal',
-  'Party',
   'Wedding',
   'Funeral',
-  'Festive',
   'Travel',
 ];
 function comboKey(ids: number[]): string {
@@ -73,8 +69,9 @@ export default function SuggestionsScreen() {
   const [newOccasion, setNewOccasion] = useState('');
   // Mix & match: tap any pieces on this screen to build your own look.
   const [mix, setMix] = useState<number[]>([]);
-  const [mixOpen, setMixOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [results, setResults] = useState<OutfitRecommendation[] | null>(null);
   const [message, setMessage] = useState('');
   const [note, setNote] = useState('');
@@ -139,20 +136,29 @@ export default function SuggestionsScreen() {
     }, [handleAuthError])
   );
 
-  async function loadSuggestions(activeOccasion = occasion): Promise<void> {
+  async function loadSuggestions(
+    activeOccasion = occasion,
+    append = false,
+  ): Promise<void> {
     if (!token) return;
     const requestId = ++suggestionRequestId.current;
     const historyKey = `${token}:${(activeOccasion ?? '').trim().toLowerCase() || 'any'}`;
     const recentlyShown = shownByOccasion.current.get(historyKey) ?? [];
-    setLoading(true);
+    if (append) {
+      setLoadingMore(true);
+    } else {
+      setLoading(true);
+      setLoadingMore(false);
+      setResults(null);
+      setHasMore(false);
+      setRemovedSuggestionItems({});
+    }
     setError('');
-    setNotice('');
-    setResults(null);
-    setRemovedSuggestionItems({});
+    if (!append) setNotice('');
     try {
       const result = await getRecommendations(token, {
         occasion: activeOccasion,
-        max_results: 20,
+        max_results: 5,
         recently_shown: recentlyShown,
         variation_seed: requestId,
       });
@@ -170,14 +176,19 @@ export default function SuggestionsScreen() {
           historyKey,
           [...history.values()].slice(-1000)
         );
-        setResults(uniqueOutfitsByItems(result.recommendations));
+        const existing = append ? results ?? [] : [];
+        const merged = uniqueOutfitsByItems([
+          ...existing,
+          ...result.recommendations,
+        ]);
+        setResults(merged);
+        setHasMore(Boolean(result.has_more) && merged.length > existing.length);
         setMessage(result.message);
         setNote(result.note);
-        if (result.skipped_item_ids.length > 0) {
-          setNotice(
-            `${result.skipped_item_ids.length} item(s) without a photo were skipped.`
-          );
-        }
+        const skippedNotice = result.skipped_item_ids.length > 0
+          ? `${result.skipped_item_ids.length} item(s) without a photo were skipped.`
+          : '';
+        if (skippedNotice) setNotice(skippedNotice);
       }
     } catch (requestError) {
       if (requestId === suggestionRequestId.current) {
@@ -185,7 +196,11 @@ export default function SuggestionsScreen() {
       }
     } finally {
       if (requestId === suggestionRequestId.current) {
-        setLoading(false);
+        if (append) {
+          setLoadingMore(false);
+        } else {
+          setLoading(false);
+        }
       }
     }
   }
@@ -268,6 +283,12 @@ export default function SuggestionsScreen() {
   async function addOccasion(): Promise<void> {
     const name = newOccasion.trim().replace(/\s+/g, ' ').slice(0, 40);
     if (!name) {
+      setAddingOccasion(false);
+      return;
+    }
+    if (name.toLowerCase() === 'festive') {
+      setNotice('Festive is no longer available as a suggestion occasion.');
+      setNewOccasion('');
       setAddingOccasion(false);
       return;
     }
@@ -435,7 +456,7 @@ export default function SuggestionsScreen() {
               onPress={() => selectOccasion(value)}
             />
           ))}
-          {customOccasions.map((value) => (
+          {customOccasions.filter((value) => value.toLowerCase() !== 'festive').map((value) => (
             <Pressable
               accessibilityHint="Long-press to remove this occasion"
               accessibilityRole="button"
@@ -468,13 +489,13 @@ export default function SuggestionsScreen() {
             <Chip label="+ Add occasion" active={false} onPress={() => setAddingOccasion(true)} />
           )}
         </View>
-        {customOccasions.length > 0 ? (
+        {customOccasions.some((value) => value.toLowerCase() !== 'festive') ? (
           <Text style={styles.hint}>Long-press one of your own occasions to remove it.</Text>
         ) : null}
 
         <Pressable
           accessibilityRole="button"
-          disabled={loading || !token}
+          disabled={loading || loadingMore || !token}
           onPress={() => void loadSuggestions()}
           style={({ pressed }) => [styles.primary, pressed && styles.pressed]}
         >
@@ -485,10 +506,17 @@ export default function SuggestionsScreen() {
         {loading ? (
           <Text style={styles.hint}>The first run analyses each photo once — this can take a minute.</Text>
         ) : null}
+        {loadingMore ? (
+          <Text style={styles.hint}>Finding more suggestions…</Text>
+        ) : null}
 
         <AuthMessage message={error} />
         <AuthMessage message={notice} type="success" />
-        {message ? <Text style={styles.message}>{message}</Text> : null}
+        {message || (results?.length === 0)
+          ? <Text style={styles.message}>
+            {message || 'No eligible outfits are available for this occasion yet.'}
+          </Text>
+          : null}
 
         {results?.map((entry, index) => {
           const key = comboKey(entry.item_ids);
@@ -508,7 +536,9 @@ export default function SuggestionsScreen() {
                 (itemId) => void removeSuggestionItem(entry, itemId),
               )}
               <Text style={styles.estimate}>
-                Model estimate {Math.round(entry.model_probability * 100)}%
+                {entry.model_probability == null
+                  ? 'Compatibility model estimate unavailable for a one-piece outfit'
+                  : `Model estimate ${Math.round(entry.model_probability * 100)}%`}
               </Text>
               <View style={styles.actions}>
                 <Chip label={current === 'like' ? '♥ Liked' : '♡ Like'} active={current === 'like'} onPress={() => void vote(entry, 'like')} />
@@ -520,6 +550,17 @@ export default function SuggestionsScreen() {
                     onPress={() => void vote(entry, 'not_for_occasion')}
                   />
                 ) : null}
+                <Chip
+                  label="Edit look"
+                  active={false}
+                  onPress={() => router.push({
+                    pathname: '/outfit-builder',
+                    params: {
+                      itemIds: entry.item_ids.join(','),
+                      occasion: occasion ?? '',
+                    },
+                  })}
+                />
                 <Chip
                   label={savingKey === key ? 'Saving…' : 'Save outfit'}
                   active={false}
@@ -533,6 +574,24 @@ export default function SuggestionsScreen() {
           <View style={styles.recommendationNote}>
             <Text style={styles.recommendationNoteText}>{note}</Text>
           </View>
+        ) : null}
+        {results && results.length > 0 && hasMore ? (
+          <Pressable
+            accessibilityRole="button"
+            disabled={loadingMore}
+            onPress={() => void loadSuggestions(occasion, true)}
+            style={({ pressed }) => [
+              styles.secondary,
+              pressed && styles.pressed,
+              loadingMore && styles.disabled,
+            ]}
+          >
+            {loadingMore ? (
+              <ActivityIndicator color={palette.charcoal} />
+            ) : (
+              <Text style={styles.secondaryText}>Show More Suggestions</Text>
+            )}
+          </Pressable>
         ) : null}
 
         <Pressable onPress={() => void resetFeedback()} style={styles.resetLink}>
@@ -548,56 +607,20 @@ export default function SuggestionsScreen() {
           <Pressable accessibilityRole="button" onPress={() => setMix([])} style={styles.mixClear}>
             <Text style={styles.mixClearText}>Clear</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" onPress={() => setMixOpen(true)} style={styles.mixSee}>
-            <Text style={styles.mixSeeText}>See look</Text>
-          </Pressable>
+          {mix.length >= 2 ? (
+            <Pressable
+              accessibilityRole="button"
+              disabled={savingKey === comboKey(mix)}
+              onPress={() => void saveOutfit(mix, `${occasion ?? 'My'} mix`)}
+              style={[styles.mixSave, savingKey === comboKey(mix) && styles.disabled]}
+            >
+              <Text style={styles.mixSaveText}>
+                {savingKey === comboKey(mix) ? 'Saving…' : 'Save outfit'}
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
-
-      <Modal
-        animationType="slide"
-        onRequestClose={() => setMixOpen(false)}
-        presentationStyle="pageSheet"
-        visible={mixOpen}
-      >
-        <SafeAreaView style={styles.safeArea}>
-          <ScrollView contentContainerStyle={styles.content}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.title}>Your mix</Text>
-              <Pressable accessibilityRole="button" onPress={() => setMixOpen(false)}>
-                <Text style={styles.mixClearText}>Close</Text>
-              </Pressable>
-            </View>
-            {token ? <OutfitFlatLay items={mixItems} token={token} /> : null}
-            <Text style={styles.hint}>
-              Tap a piece to remove it; close and tap others to swap them in.
-            </Text>
-            {renderPieces(mix)}
-            <View style={styles.actions}>
-              <Chip
-                active
-                label={savingKey === comboKey(mix) ? 'Saving…' : 'Save outfit'}
-                onPress={() => {
-                  if (mix.length >= 2) {
-                    void saveOutfit(mix, `${occasion ?? 'My'} mix`);
-                  } else {
-                    setNotice('Pick at least two pieces to save an outfit.');
-                  }
-                }}
-              />
-              <Chip
-                active={false}
-                label="Start over"
-                onPress={() => {
-                  setMix([]);
-                  setMixOpen(false);
-                }}
-              />
-            </View>
-            <AuthMessage message={notice} type="success" />
-          </ScrollView>
-        </SafeAreaView>
-      </Modal>
     </SafeAreaView>
   );
 }
@@ -635,6 +658,7 @@ const styles = StyleSheet.create({
   primaryText: { color: palette.white, fontWeight: '700', fontSize: 15 },
   secondary: { borderWidth: 1, borderColor: palette.charcoal, borderRadius: 14, paddingVertical: 14, alignItems: 'center' },
   secondaryText: { color: palette.charcoal, fontWeight: '600' },
+  disabled: { opacity: 0.6 },
   pressed: { opacity: 0.75 },
   hint: { color: palette.muted, fontSize: 13, lineHeight: 18 },
   recommendationNote: {
@@ -663,8 +687,8 @@ const styles = StyleSheet.create({
   mixBarText: { flex: 1, color: palette.white, fontSize: 13 },
   mixClear: { paddingHorizontal: 8, paddingVertical: 6 },
   mixClearText: { color: palette.coffee, fontWeight: '700' },
-  mixSee: { backgroundColor: palette.white, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
-  mixSeeText: { color: palette.charcoal, fontWeight: '700' },
+  mixSave: { backgroundColor: palette.white, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
+  mixSaveText: { color: palette.charcoal, fontWeight: '700' },
   modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   estimate: { color: palette.muted, fontSize: 12 },
   actions: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },

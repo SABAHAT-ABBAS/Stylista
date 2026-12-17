@@ -559,8 +559,8 @@ export interface OutfitRecommendation {
   piece_count: number;
   template: string;
   style: string;
-  model_class: number;
-  model_probability: number;
+  model_class: number | null;
+  model_probability: number | null;
   rank_score: number;
   /** Bonus from the user's learned taste (reinforcement learning). */
   taste_score?: number;
@@ -572,6 +572,7 @@ export interface RecommendationResult {
   message: string;
   candidates_checked: number;
   skipped_item_ids: number[];
+  has_more: boolean;
   occasion: string | null;
   note: string;
 }

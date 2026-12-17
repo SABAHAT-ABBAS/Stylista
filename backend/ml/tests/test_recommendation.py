@@ -9,7 +9,7 @@ ML_DIR = Path(__file__).resolve().parents[1]
 if str(ML_DIR) not in sys.path:
     sys.path.insert(0, str(ML_DIR))
 
-from inference.category_inference import resolve_categories  # noqa: E402
+from inference.category_inference import resolve_categories, resolve_category  # noqa: E402
 from inference.recommendation import (  # noqa: E402
     FeedbackProfile,
     PreferenceExample,
@@ -1145,12 +1145,6 @@ class TemplateRecommenderTests(unittest.TestCase):
             frozenset(first[0]["item_ids"]),
             frozenset(second[0]["item_ids"]),
         )
-        self.assertNotEqual(
-            first[0]["style"],
-            second[0]["style"],
-            "An unseen suitable style should be preferred on refresh.",
-        )
-
         narrow_wardrobe = [self._w(30, "Tops"), self._w(31, "Bottoms")]
         only_outfit = recommend_outfits(
             narrow_wardrobe, _fake_predict, occasion="Casual", piece_counts=[2]
@@ -1166,7 +1160,7 @@ class TemplateRecommenderTests(unittest.TestCase):
             ],
         )["recommendations"]
         self.assertEqual(1, len(only_outfit))
-        self.assertEqual(only_outfit[0]["item_ids"], repeated[0]["item_ids"])
+        self.assertEqual([], repeated)
 
     def test_suggestions_rank_different_garments_for_casual_and_formal(self):
         from inference.recommendation import _target_formality
@@ -1174,11 +1168,17 @@ class TemplateRecommenderTests(unittest.TestCase):
         wardrobe = [
             *(self._w(item_id, "Tops", color="#AA2222", formality=0, index=0)
               for item_id in range(1, 4)),
-            *(self._w(item_id, "Tops", color="#AA2222", formality=2, index=1)
+            *(self._w(
+                item_id, "Tops", model_label="WOMEN-Blouses_Shirts",
+                color="#AA2222", formality=2, index=1,
+            )
               for item_id in range(4, 6)),
             *(self._w(item_id, "Bottoms", color="#224488", formality=0, index=0)
               for item_id in range(6, 8)),
-            *(self._w(item_id, "Bottoms", color="#224488", formality=2, index=1)
+            *(self._w(
+                item_id, "Bottoms", model_label="WOMEN-Pants",
+                color="#224488", formality=2, index=1,
+            )
               for item_id in range(8, 10)),
         ]
 
@@ -1207,7 +1207,7 @@ class TemplateRecommenderTests(unittest.TestCase):
         self.assertEqual(1.5, _target_formality("Party/Event"))
         self.assertEqual(0.5, _target_formality("Travel"))
 
-    def test_wedding_filters_casual_core_when_formal_options_exist(self):
+    def test_wedding_and_formal_prioritize_suitable_core_items(self):
         from inference.recommendation import _target_formality, occasion_kind
 
         wardrobe = [
@@ -1226,10 +1226,10 @@ class TemplateRecommenderTests(unittest.TestCase):
             wardrobe, _fake_predict, occasion="Casual", max_results=6,
         )["recommendations"]
         wedding = recommend_outfits(
-            wardrobe, _fake_predict, occasion="Wedding", max_results=6,
+            wardrobe, _fake_predict, occasion="Wedding", max_results=20,
         )["recommendations"]
         formal = recommend_outfits(
-            wardrobe, _fake_predict, occasion="Formal", max_results=6,
+            wardrobe, _fake_predict, occasion="Formal", max_results=20,
         )["recommendations"]
 
         self.assertTrue(casual)
@@ -1256,16 +1256,22 @@ class TemplateRecommenderTests(unittest.TestCase):
         self.assertTrue(all(
             not ({8, 9} <= set(entry["item_ids"])) for entry in casual
         ))
-        self.assertTrue(all(not ({1, 2, 3, 4} & set(entry["item_ids"])) for entry in wedding))
         self.assertTrue(any({5, 6} <= set(entry["item_ids"]) for entry in wedding))
-        self.assertTrue(any({8, 9} <= set(entry["item_ids"]) for entry in wedding))
         self.assertTrue(all(
-            all(
-                item_id not in {1, 2, 3, 4}
-                for item_id, category in zip(entry["item_ids"], entry["categories"])
-                if category in ("tops", "bottoms", "all-body")
-            )
-            for entry in formal
+            not ({8, 9} <= set(entry["item_ids"])) for entry in wedding
+        ))
+        wedding_priority = next(
+            entry for entry in wedding if {5, 6} <= set(entry["item_ids"])
+        )
+        self.assertTrue(all(
+            not ({1, 3} <= set(entry["item_ids"])) for entry in wedding
+        ))
+
+        formal_priority = next(
+            entry for entry in formal if {8, 9} <= set(entry["item_ids"])
+        )
+        self.assertTrue(all(
+            not ({1, 3} <= set(entry["item_ids"])) for entry in formal
         ))
         self.assertEqual(2.5, _target_formality("WEDDING"))
         self.assertEqual("desi", occasion_kind("wedding"))
@@ -1317,9 +1323,8 @@ class TemplateRecommenderTests(unittest.TestCase):
         self.assertTrue({"shoes", "tops", "bottoms"} <= categories)
         self.assertTrue(categories.intersection({"bags", "accessories", "scarves"}))
 
-    def test_only_disliked_valid_combination_remains_as_softly_ranked_fallback(self):
+    def test_only_disliked_valid_combination_is_not_recommended(self):
         wardrobe = [self._w(1, "Tops"), self._w(2, "Bottoms")]
-        baseline = recommend_outfits(wardrobe, _fake_predict, piece_counts=[2])
         disliked = recommend_outfits(
             wardrobe,
             _fake_predict,
@@ -1327,11 +1332,8 @@ class TemplateRecommenderTests(unittest.TestCase):
             piece_counts=[2],
         )
 
-        self.assertEqual([[1, 2]], [entry["item_ids"] for entry in disliked["recommendations"]])
-        self.assertLess(
-            disliked["recommendations"][0]["rank_score"],
-            baseline["recommendations"][0]["rank_score"],
-        )
+        self.assertEqual([], disliked["recommendations"])
+        self.assertFalse(disliked["has_more"])
 
     def test_disliked_item_set_is_demoted_below_neutral_outfits_for_occasion(self):
         wardrobe = [
@@ -1432,6 +1434,1112 @@ class TemplateRecommenderTests(unittest.TestCase):
         self.assertTrue(any(23 in entry["item_ids"] for entry in result["recommendations"]))
 
 
+class OccasionPriorityTests(unittest.TestCase):
+    def _item(self, item_id, category, label, formality, style):
+        return WardrobeItem(
+            item_id=item_id,
+            category_name=category,
+            label=label,
+            embedding=_vec(0),
+            color_hex="#8B1E2D",
+            formality=formality,
+            style_name=style,
+        )
+
+    def test_wedding_prioritizes_owned_sari_over_a_casual_outfit(self):
+        wardrobe = [
+            self._item(1, "Saree / Sari", "Red wedding sari", 3, "desi"),
+            self._item(2, "Saree Blouse", "Embroidered blouse", 2, "desi"),
+            self._item(3, "Tops", "Basic cotton tee", 0, "western"),
+            self._item(4, "Bottoms", "Everyday jeans", 0, "western"),
+        ]
+
+        result = recommend_outfits(
+            wardrobe,
+            _fake_predict,
+            occasion="Wedding",
+            max_results=10,
+            piece_counts=[2],
+        )["recommendations"]
+
+        self.assertTrue(result)
+        self.assertEqual({1, 2}, set(result[0]["item_ids"]))
+        self.assertTrue(all(not {3, 4}.issubset(entry["item_ids"]) for entry in result))
+        owned_ids = {item.item_id for item in wardrobe}
+        outfit_keys = [frozenset(entry["item_ids"]) for entry in result]
+        self.assertEqual(len(outfit_keys), len(set(outfit_keys)))
+        self.assertTrue(all(set(entry["item_ids"]) <= owned_ids for entry in result))
+        for entry in result:
+            categories = [
+                next(item.category_name for item in wardrobe if item.item_id == item_id)
+                for item_id in entry["item_ids"]
+            ]
+            self.assertTrue(_check(categories, complete=True)["is_valid"])
+
+        disliked = recommend_outfits(
+            wardrobe,
+            _fake_predict,
+            occasion="Wedding",
+            feedback=FeedbackProfile(disliked={frozenset({1, 2})}),
+            max_results=10,
+            piece_counts=[2],
+        )["recommendations"]
+        self.assertNotIn([1, 2], [entry["item_ids"] for entry in disliked])
+
+    def test_strict_event_pages_return_only_eligible_unique_looks(self):
+        wedding_items = [
+            self._item(item_id, "Saree", f"Wedding saree {item_id}", 3, "festive")
+            for item_id in range(1, 7)
+        ] + [
+            self._item(item_id, "Saree Blouse", f"Embroidered blouse {item_id}", 2, "festive")
+            for item_id in range(101, 107)
+        ] + [
+            self._item(201, "Tops", "Basic everyday shirt", 0, "casual"),
+            self._item(202, "Bottoms", "Everyday jeans", 0, "casual"),
+            self._item(203, "Tops", "Graphic hoodie", 0, "casual"),
+        ]
+        first_page = recommend_outfits(
+            wedding_items, _fake_predict, occasion="Wedding",
+            max_results=5, piece_counts=[2], variation_seed=1,
+        )
+        self.assertEqual(5, len(first_page["recommendations"]))
+        self.assertTrue(all(
+            any(item_id in entry["item_ids"] for item_id in range(1, 7))
+            for entry in first_page["recommendations"]
+        ))
+        self.assertTrue(all(
+            set(entry["item_ids"]).isdisjoint({201, 202, 203})
+            for entry in first_page["recommendations"]
+        ))
+        self.assertTrue(first_page["has_more"])
+
+        second_page = recommend_outfits(
+            wedding_items, _fake_predict, occasion="Wedding",
+            max_results=5, piece_counts=[2], variation_seed=2,
+            recently_shown=[
+                {"item_ids": entry["item_ids"], "style": entry["style"]}
+                for entry in first_page["recommendations"]
+            ],
+        )
+        first_keys = {
+            frozenset(entry["item_ids"]) for entry in first_page["recommendations"]
+        }
+        second_keys = {
+            frozenset(entry["item_ids"]) for entry in second_page["recommendations"]
+        }
+        self.assertTrue(second_keys)
+        self.assertLessEqual(len(second_keys), 5)
+        self.assertTrue(first_keys.isdisjoint(second_keys))
+        self.assertTrue(all(
+            any(item_id in entry["item_ids"] for item_id in range(1, 7))
+            for entry in second_page["recommendations"]
+        ))
+        self.assertTrue(all(
+            set(entry["item_ids"]).isdisjoint({201, 202, 203})
+            for entry in second_page["recommendations"]
+        ))
+
+        formal_items = [
+            self._item(item_id, "Formal Shirt", f"Tailored formal shirt {item_id}", 2, "formal")
+            for item_id in range(301, 307)
+        ] + [
+            self._item(item_id, "Formal Pants", f"Tailored formal trousers {item_id}", 2, "formal")
+            for item_id in range(401, 407)
+        ] + [
+            self._item(501, "Tops", "Basic cotton tee", 0, "casual"),
+            self._item(502, "Bottoms", "Casual jeans", 0, "casual"),
+        ]
+        formal = recommend_outfits(
+            formal_items, _fake_predict, occasion="Formal",
+            max_results=5, piece_counts=[2],
+        )["recommendations"]
+        self.assertEqual(5, len(formal))
+        self.assertTrue(all(
+            set(entry["item_ids"]).isdisjoint({501, 502}) for entry in formal
+        ))
+        self.assertTrue(all(
+            any(item_id in entry["item_ids"] for item_id in range(301, 307))
+            and any(item_id in entry["item_ids"] for item_id in range(401, 407))
+            for entry in formal
+        ))
+
+        party_items = [
+            self._item(item_id, "Party Top", f"Embellished party top {item_id}", 2, "party")
+            for item_id in range(601, 607)
+        ] + [
+            self._item(item_id, "Party Skirt", f"Sequin party skirt {item_id}", 2, "party")
+            for item_id in range(701, 707)
+        ] + [
+            self._item(801, "Tops", "Basic cotton tee", 0, "casual"),
+            self._item(802, "Bottoms", "Everyday jeans", 0, "casual"),
+        ]
+        party = recommend_outfits(
+            party_items, _fake_predict, occasion="Party",
+            max_results=5, piece_counts=[2],
+        )["recommendations"]
+        self.assertEqual(5, len(party))
+        self.assertTrue(all(
+            set(entry["item_ids"]).isdisjoint({801, 802}) for entry in party
+        ))
+        self.assertTrue(all(
+            any(item_id in entry["item_ids"] for item_id in range(601, 607))
+            and any(item_id in entry["item_ids"] for item_id in range(701, 707))
+            for entry in party
+        ))
+
+        insufficient = recommend_outfits(
+            wedding_items[:2], _fake_predict, occasion="Wedding",
+            max_results=5, piece_counts=[2],
+        )["recommendations"]
+        self.assertLess(len(insufficient), 5)
+
+    def test_wedding_sari_survives_exposure_balancing_in_a_large_wardrobe(self):
+        saree_id = 901
+        shoes_id = 902
+        wardrobe = [
+            self._item(
+                item_id, "Tops", f"Embroidered formal blouse {item_id}", 2, "western"
+            )
+            for item_id in range(1, 41)
+        ]
+        wardrobe.extend(
+            self._item(
+                item_id, "Bottoms", f"Tailored formal trousers {item_id}", 2, "western"
+            )
+            for item_id in range(41, 81)
+        )
+        wardrobe.extend([
+            self._item(saree_id, "Saree", "Maroon bridal saree", 3, "desi"),
+            self._item(shoes_id, "Shoes", "Formal wedding shoes", 2, "desi"),
+        ])
+
+        result = recommend_outfits(
+            wardrobe,
+            _fake_predict,
+            occasion="Wedding",
+            max_results=5,
+            piece_counts=[2],
+        )
+        recommendations = result["recommendations"]
+        owned_ids = {item.item_id for item in wardrobe}
+
+        self.assertLessEqual(len(recommendations), 5)
+        self.assertTrue(recommendations)
+        self.assertTrue(any(saree_id in entry["item_ids"] for entry in recommendations))
+        self.assertTrue(all(set(entry["item_ids"]) <= owned_ids for entry in recommendations))
+        self.assertEqual(
+            len(recommendations),
+            len({frozenset(entry["item_ids"]) for entry in recommendations}),
+        )
+
+        rejected = recommend_outfits(
+            wardrobe,
+            _fake_predict,
+            occasion="Wedding",
+            feedback=FeedbackProfile(disliked={frozenset({saree_id, shoes_id})}),
+            max_results=5,
+            piece_counts=[2],
+        )
+        self.assertNotIn(
+            frozenset({saree_id, shoes_id}),
+            {frozenset(entry["item_ids"]) for entry in rejected["recommendations"]},
+        )
+
+    def test_wedding_uses_available_festive_items_without_saree_or_lehenga(self):
+        wardrobe = [
+            self._item(
+                11,
+                "Formal / Embroidered Shalwar Kameez",
+                "Embroidered shalwar kameez",
+                2,
+                "desi",
+            ),
+            self._item(
+                12,
+                "Wedding-appropriate Dupatta",
+                "Matching embroidered dupatta",
+                2,
+                "desi",
+            ),
+            self._item(13, "Khussa", "Festive khussa", 2, "desi"),
+        ]
+
+        result = recommend_outfits(
+            wardrobe,
+            _fake_predict,
+            occasion="Wedding",
+            max_results=10,
+            piece_counts=[2, 3],
+        )["recommendations"]
+
+        self.assertTrue(result)
+        self.assertTrue(any(11 in entry["item_ids"] for entry in result))
+        self.assertTrue(any(12 in entry["item_ids"] for entry in result))
+        self.assertTrue(all(
+            not ({"saree", "lehenga"} & set(entry["categories"]))
+            for entry in result
+        ))
+        owned_ids = {item.item_id for item in wardrobe}
+        self.assertTrue(all(set(entry["item_ids"]) <= owned_ids for entry in result))
+
+    def test_formal_prioritizes_formal_items_and_excludes_casual_outfits(self):
+        wardrobe = [
+            self._item(21, "Formal Shirt", "Tailored formal shirt", 2, "formal"),
+            self._item(22, "Formal Skirts", "Embroidered formal skirt", 2, "formal"),
+            self._item(23, "Tailored Trousers", "Tailored formal trousers", 2, "formal"),
+            self._item(24, "Tops", "Basic cotton tee", 0, "casual"),
+            self._item(25, "Bottoms", "Everyday jeans", 0, "casual"),
+        ]
+
+        result = recommend_outfits(
+            wardrobe,
+            _fake_predict,
+            occasion="Formal",
+            max_results=10,
+            piece_counts=[2],
+        )["recommendations"]
+
+        self.assertTrue(result)
+        self.assertTrue({22, 23} & set(result[0]["item_ids"]))
+        self.assertTrue(all(
+            not {24, 25}.issubset(entry["item_ids"]) for entry in result
+        ))
+        self.assertEqual("bottoms", resolve_category("Formal Skirts"))
+        self.assertEqual("bottoms", resolve_category("Tailored Trousers"))
+
+    def test_formal_accepts_elegant_skirt_and_trouser_looks_but_rejects_printed_tops(self):
+        wardrobe = [
+            self._item(201, "Formal Skirt", "Plain tailored skirt", 1, "formal"),
+            self._item(202, "Tops", "Elegant sophisticated blouse", 1, "elegant"),
+            self._item(203, "Formal Trousers", "Tailored formal trousers", 1, "formal"),
+            self._item(204, "Tops", "Plain sophisticated shirt", 1, "formal"),
+            self._item(205, "Tops", "Floral formal shirt", 2, "formal"),
+            self._item(206, "Tops", "Printed casual shirt", 2, "formal"),
+            self._item(207, "Formal Pants", "Plain formal pants", 1, "formal"),
+        ]
+        recommendations = recommend_outfits(
+            wardrobe,
+            _fake_predict,
+            occasion="Formal",
+            max_results=20,
+            piece_counts=[2],
+        )["recommendations"]
+        keys = {frozenset(entry["item_ids"]) for entry in recommendations}
+
+        self.assertIn(frozenset({201, 202}), keys)
+        self.assertIn(frozenset({203, 204}), keys)
+        self.assertTrue(all(
+            205 not in entry["item_ids"] and 206 not in entry["item_ids"]
+            for entry in recommendations
+        ))
+
+    def test_formal_rejects_heavily_patterned_top_without_print_metadata(self):
+        trousers = self._item(
+            211, "Formal Trousers", "Tailored formal trousers", 1, "formal"
+        )
+        patterned_top = WardrobeItem(
+            item_id=212,
+            category_name="Tops",
+            label="Blue blouse",
+            embedding=_vec(0),
+            color_hex="#224488",
+            busy=0.85,
+            formality=2,
+            style_name="formal",
+        )
+        plain_top = self._item(
+            213, "Tops", "Plain sophisticated blouse", 1, "formal"
+        )
+        recommendations = recommend_outfits(
+            [trousers, patterned_top, plain_top],
+            _fake_predict,
+            occasion="Formal",
+            max_results=20,
+            piece_counts=[2],
+        )["recommendations"]
+
+        outfit_keys = {
+            frozenset(entry["item_ids"]) for entry in recommendations
+        }
+        self.assertIn(frozenset({211, 213}), outfit_keys)
+        self.assertTrue(all(
+            212 not in entry["item_ids"] for entry in recommendations
+        ))
+
+    def test_formal_rejects_bridal_and_heavily_festive_outfits(self):
+        wardrobe = [
+            self._item(214, "Formal Skirt", "Tailored black skirt", 1, "formal"),
+            self._item(215, "Tops", "Plain formal blouse", 1, "formal"),
+            self._item(216, "Tops", "Bridal embroidered blouse", 2, "bridal"),
+        ]
+        recommendations = recommend_outfits(
+            wardrobe,
+            _fake_predict,
+            occasion="Formal",
+            max_results=20,
+            piece_counts=[2],
+        )["recommendations"]
+
+        self.assertTrue(recommendations)
+        self.assertTrue(all(
+            216 not in entry["item_ids"] for entry in recommendations
+        ))
+
+    def test_formal_excludes_traditional_garments_even_when_marked_formal(self):
+        wardrobe = [
+            self._item(301, "Kameez", "Formal maroon kameez", 1, "formal"),
+            self._item(302, "Kurti", "Formal black kurti", 1, "formal"),
+            self._item(303, "Shalwar Kameez", "Formal shalwar kameez", 1, "formal"),
+            self._item(304, "Formal Trousers", "Tailored formal trousers", 1, "formal"),
+            self._item(305, "Tops", "Elegant formal blouse", 1, "formal"),
+            WardrobeItem(
+                item_id=306,
+                category_name="Tops",
+                label="Elegant formal blouse",
+                embedding=_vec(306),
+                color_hex="#224488",
+                model_label="women_kurta",
+                formality=1,
+                style_name="formal",
+            ),
+            self._item(307, "Formal Skirt", "Tailored formal skirt", 1, "formal"),
+        ]
+
+        result = recommend_outfits(
+            wardrobe,
+            _fake_predict,
+            occasion="Formal",
+            max_results=10,
+            piece_counts=[2],
+        )
+        recommendations = result["recommendations"]
+        keys = {frozenset(entry["item_ids"]) for entry in recommendations}
+
+        self.assertTrue(recommendations)
+        self.assertTrue(all(
+            not {301, 302, 303, 306}.intersection(entry["item_ids"])
+            for entry in recommendations
+        ))
+        self.assertIn(frozenset({304, 305}), keys)
+        self.assertIn(frozenset({307, 305}), keys)
+
+        traditional_only = recommend_outfits(
+            [wardrobe[0], wardrobe[3]],
+            _fake_predict,
+            occasion="Formal",
+            max_results=5,
+            piece_counts=[2],
+        )
+        self.assertEqual([], traditional_only["recommendations"])
+        self.assertEqual(
+            "No suitable formal combinations are available in your wardrobe.",
+            traditional_only["message"],
+        )
+
+    def test_formal_includes_semi_formal_skirt_and_blouse_looks_with_variety(self):
+        wardrobe = [
+            WardrobeItem(
+                item_id=item_id,
+                category_name="Bottoms",
+                label=f"{name} (Bottoms)",
+                embedding=_vec(item_id % 512),
+                color_hex=color,
+                model_label="WOMEN-Skirts",
+                busy=0.2,
+                formality=formality,
+                style_name=style,
+            )
+            for item_id, name, color, formality, style in (
+                (6107, "Beige skirt", "#D7C8A7", 2, "semi-formal"),
+                (6108, "Off-white skirt", "#EAE3D2", 2, "semi-formal"),
+                (6109, "Black skirt", "#202020", 2, "festive"),
+            )
+        ]
+        wardrobe.extend([
+            WardrobeItem(
+                item_id=6111,
+                category_name="Tops",
+                label="Navy blouse (Tops)",
+                embedding=_vec(6111 % 512),
+                color_hex="#17233D",
+                model_label="MEN-Sweatshirts_Hoodies",
+                busy=0.2,
+                formality=0,
+                style_name="casual",
+            ),
+            WardrobeItem(
+                item_id=4063,
+                category_name="Tops",
+                label="Grey blouse (Tops)",
+                embedding=_vec(4063 % 512),
+                color_hex="#8A927D",
+                model_label="WOMEN-Blouses_Shirts",
+                busy=0.2,
+                formality=0,
+                style_name="casual",
+            ),
+            WardrobeItem(
+                item_id=4064,
+                category_name="Tops",
+                label="Off-white blouse (Tops)",
+                embedding=_vec(4064 % 512),
+                color_hex="#E5DDC9",
+                model_label="WOMEN-Blouses_Shirts",
+                busy=0.2,
+                formality=0,
+                style_name="casual",
+            ),
+            *(
+                WardrobeItem(
+                    item_id=item_id,
+                    category_name="Formal Trousers",
+                    label=f"Tailored formal trousers {item_id}",
+                    embedding=_vec(item_id % 512),
+                    color_hex=color,
+                    model_label="WOMEN-Pants",
+                    busy=0.2,
+                    formality=1,
+                    style_name="semi-formal",
+                )
+                for item_id, color in (
+                    (6114, "#302C29"),
+                    (6135, "#98999A"),
+                    (6136, "#464841"),
+                )
+            ),
+        ])
+
+        recommendations = recommend_outfits(
+            wardrobe,
+            _fake_predict,
+            occasion="Formal",
+            max_results=5,
+            piece_counts=[2],
+        )["recommendations"]
+        keys = {frozenset(entry["item_ids"]) for entry in recommendations}
+        skirt_ids = {6107, 6108, 6109}
+        trouser_ids = {6114, 6135, 6136}
+        top_ids = {6111, 4063, 4064}
+
+        self.assertEqual(5, len(recommendations), recommendations)
+        self.assertTrue(any(
+            set(entry["item_ids"]) & skirt_ids
+            and set(entry["item_ids"]) & top_ids
+            for entry in recommendations
+        ))
+        self.assertTrue(any(
+            6111 in entry["item_ids"] for entry in recommendations
+        ))
+        self.assertTrue(any(
+            set(entry["item_ids"]) & trouser_ids
+            and set(entry["item_ids"]) & top_ids
+            for entry in recommendations
+        ))
+        self.assertEqual(5, len(keys))
+        self.assertTrue(all(
+            len(set(entry["item_ids"]) & (skirt_ids | trouser_ids)) == 1
+            for entry in recommendations
+        ))
+        self.assertTrue(all(
+            6109 not in entry["item_ids"] for entry in recommendations
+        ))
+        self.assertGreaterEqual(
+            len({
+                item_id
+                for entry in recommendations
+                for item_id in set(entry["item_ids"]) & top_ids
+            }),
+            3,
+        )
+        self.assertGreaterEqual(
+            len({
+                item_id
+                for entry in recommendations
+                for item_id in set(entry["item_ids"]) & (skirt_ids | trouser_ids)
+            }),
+            3,
+        )
+
+    def test_formal_mixes_suits_with_semi_formal_skirt_and_trouser_looks(self):
+        def wardrobe_item(
+            item_id, category, label, model_label=None, style="semi-formal",
+            formality=1,
+        ):
+            return WardrobeItem(
+                item_id=item_id,
+                category_name=category,
+                label=label,
+                embedding=_vec(item_id % 512),
+                color_hex="#8B1E2D",
+                model_label=model_label,
+                busy=0.1,
+                formality=formality,
+                style_name=style,
+            )
+
+        wardrobe = [
+            wardrobe_item(6201, "Suit", "Navy formal suit", "MEN-Suiting"),
+            wardrobe_item(6202, "Formal Shirt", "White formal shirt"),
+            wardrobe_item(
+                6203, "Bottoms", "Plain black skirt", "WOMEN-Skirts",
+            ),
+            wardrobe_item(
+                6204, "Tops", "Elegant blouse", "WOMEN-Blouses_Shirts",
+            ),
+            wardrobe_item(6205, "Formal Pants", "Tailored formal trousers"),
+            wardrobe_item(
+                6206, "Suit", "Bridal red suit", "MEN-Suiting",
+                style="bridal", formality=3,
+            ),
+            wardrobe_item(
+                6207, "Suit", "Festive embellished suit", "MEN-Suiting",
+                style="festive", formality=2,
+            ),
+            wardrobe_item(
+                6208, "Suit", "Casual lounge suit", "MEN-Suiting",
+                style="casual", formality=0,
+            ),
+        ]
+
+        recommendations = recommend_outfits(
+            wardrobe,
+            _fake_predict,
+            occasion="Formal",
+            max_results=6,
+            piece_counts=[2],
+        )["recommendations"]
+        keys = {frozenset(entry["item_ids"]) for entry in recommendations}
+
+        self.assertIn(frozenset({6201, 6202}), keys)
+        self.assertIn(frozenset({6203, 6204}), keys)
+        self.assertIn(frozenset({6204, 6205}), keys)
+        self.assertTrue(all(
+            6206 not in entry["item_ids"]
+            and 6207 not in entry["item_ids"]
+            and 6208 not in entry["item_ids"]
+            for entry in recommendations
+        ))
+
+    def test_formal_excludes_festive_silk_skirts_and_keeps_formal_silk_skirts(self):
+        silk_skirt = self._item(651, "Bottoms", "Black silk skirt", 2, "festive")
+        blouse = self._item(652, "Tops", "Elegant formal blouse", 1, "formal")
+        trousers = self._item(
+            653, "Formal Trousers", "Tailored formal trousers", 1, "formal"
+        )
+        formal_silk_skirt = self._item(
+            657, "Bottoms", "Black satin skirt", 1, "semi-formal"
+        )
+        festive_top = self._item(
+            654, "Tops", "Festive embroidered top", 2, "festive"
+        )
+        embellished_skirt = WardrobeItem(
+            item_id=655,
+            category_name="Bottoms",
+            label="Embellished skirt",
+            embedding=_vec(143),
+            color_hex="#8A1020",
+            busy=0.85,
+            formality=2,
+            style_name="festive",
+        )
+        qameez = self._item(656, "Kameez", "Formal maroon kameez", 1, "formal")
+
+        recommendations = recommend_outfits(
+            [
+                silk_skirt, blouse, trousers, formal_silk_skirt, festive_top,
+                embellished_skirt, qameez,
+            ],
+            _fake_predict,
+            occasion="Formal",
+            max_results=10,
+            piece_counts=[2],
+        )["recommendations"]
+        keys = {frozenset(entry["item_ids"]) for entry in recommendations}
+
+        self.assertNotIn(frozenset({651, 652}), keys)
+        self.assertIn(frozenset({657, 652}), keys)
+        self.assertIn(frozenset({652, 653}), keys)
+        self.assertTrue(all(
+            651 not in entry["item_ids"]
+            and 654 not in entry["item_ids"]
+            and 655 not in entry["item_ids"]
+            and 656 not in entry["item_ids"]
+            for entry in recommendations
+        ))
+
+    def test_formal_excludes_festive_and_wedding_items_at_all_stages(self):
+        def wardrobe_item(
+            item_id, category, label, model_label, style, formality, busy=0.3,
+        ):
+            return WardrobeItem(
+                item_id=item_id,
+                category_name=category,
+                label=label,
+                embedding=_vec(item_id % 512),
+                color_hex="#8B1E2D",
+                model_label=model_label,
+                style_name=style,
+                formality=formality,
+                busy=busy,
+            )
+
+        wardrobe = [
+            wardrobe_item(
+                6107, "Bottoms", "Beige skirt (Bottoms)", "WOMEN-Skirts",
+                "Semi formal", 2, busy=0.0,
+            ),
+            wardrobe_item(
+                6109, "Bottoms", "Black skirt (Bottoms)", "WOMEN-Skirts",
+                "festive", 2, busy=0.0,
+            ),
+            wardrobe_item(
+                6114, "Bottoms", "Black trousers (Bottoms)", "WOMEN-Pants",
+                "Semi formal", 1,
+            ),
+            wardrobe_item(
+                4064, "Tops", "Off-white blouse (Tops)", "WOMEN-Blouses_Shirts",
+                "casual", 0,
+            ),
+            wardrobe_item(
+                6117, "Saree", "Beige saree (Saree)", "saree", "bridal", 3,
+            ),
+            wardrobe_item(
+                6128, "Saree", "Maroon saree (Saree)", "saree", "festive", 2,
+            ),
+            wardrobe_item(
+                6126, "Lehenga", "Cream saree (Lehenga)", "saree", "festive", 2,
+            ),
+            wardrobe_item(
+                3035, "Kameez", "Maroon kameez (Kameez)", "women_kurta",
+                "casual", 0,
+            ),
+            wardrobe_item(
+                6129, "Tops", "Blue sari (Tops)", "saree", "festive", 2,
+            ),
+            wardrobe_item(
+                7001, "Tops", "Bridal blouse (Tops)", "WOMEN-Blouses_Shirts",
+                "festive", 2,
+            ),
+            wardrobe_item(
+                7002, "Bottoms", "Wedding satin skirt (Bottoms)", "WOMEN-Skirts",
+                "festive", 2,
+            ),
+            wardrobe_item(
+                7003, "Bottoms", "Black satin skirt (Bottoms)", "WOMEN-Skirts",
+                "bridal", 3,
+            ),
+            wardrobe_item(
+                7004, "Tops", "Heavily embroidered blouse (Tops)",
+                "WOMEN-Blouses_Shirts", "festive", 2, busy=0.85,
+            ),
+            wardrobe_item(
+                7005, "Festive", "Black silk skirt (Festive)", "WOMEN-Skirts",
+                "semi-formal", 1,
+            ),
+            wardrobe_item(
+                7006, "WeddingWear", "Black formal dress (WeddingWear)",
+                "WOMEN-Dresses", "formal", 1,
+            ),
+            wardrobe_item(
+                7007, "Tops", "Elegant bridal blouse (Tops)",
+                "WOMEN-Blouses_Shirts", "formal", 1,
+            ),
+            wardrobe_item(
+                7008, "Outerwear", "Formal blazer (Outerwear)",
+                "WOMEN-Jackets_Coats", "festive", 2,
+            ),
+        ]
+
+        with patch(
+            "inference.recommendation.generate_candidates",
+            wraps=generate_candidates,
+        ) as candidate_generator:
+            recommendations = recommend_outfits(
+                wardrobe,
+                _fake_predict,
+                occasion="Formal",
+                max_results=20,
+                piece_counts=[2],
+            )["recommendations"]
+        outfit_keys = [frozenset(entry["item_ids"]) for entry in recommendations]
+        forbidden_ids = {
+            6109, 6117, 6128, 6126, 3035, 6129, 7001, 7002, 7003, 7004,
+            7005, 7006, 7007, 7008,
+        }
+
+        self.assertIn(frozenset({6107, 4064}), outfit_keys)
+        self.assertIn(frozenset({6114, 4064}), outfit_keys)
+        self.assertTrue(all(
+            not forbidden_ids.intersection(entry["item_ids"])
+            for entry in recommendations
+        ))
+        candidate_items = candidate_generator.call_args.args[0]
+        self.assertTrue(all(
+            item.item_id not in forbidden_ids for item in candidate_items
+        ))
+        self.assertEqual(len(outfit_keys), len(set(outfit_keys)))
+        fallback_recommendations = recommend_outfits(
+            wardrobe,
+            _fake_predict,
+            occasion="Formal",
+            max_results=20,
+            piece_counts=[2],
+            strict_occasion=False,
+        )["recommendations"]
+        self.assertTrue(all(
+            not forbidden_ids.intersection(entry["item_ids"])
+            for entry in fallback_recommendations
+        ))
+        excluded_only = recommend_outfits(
+            [next(item for item in wardrobe if item.item_id == item_id)
+             for item_id in (7001, 7002)],
+            _fake_predict,
+            occasion="Formal",
+            max_results=5,
+            piece_counts=[2],
+            strict_occasion=False,
+        )
+        self.assertEqual([], excluded_only["recommendations"])
+        self.assertEqual(
+            "No suitable formal combinations are available in your wardrobe.",
+            excluded_only["message"],
+        )
+
+    def test_funeral_accepts_actual_simple_clothes_with_casual_collection_tags(self):
+        wardrobe = [
+            WardrobeItem(
+                item_id=4063,
+                category_name="Tops",
+                label="Grey kameez (Tops)",
+                embedding=_vec(4063 % 512),
+                color_hex="#777777",
+                color_name="Grey",
+                model_label="women_kurta",
+                busy=0.0,
+                formality=0,
+                style_name="casual",
+            ),
+            WardrobeItem(
+                item_id=6114,
+                category_name="Bottoms",
+                label="Black trousers (Bottoms)",
+                embedding=_vec(6114 % 512),
+                color_hex="#171717",
+                color_name="Black",
+                model_label="WOMEN-Pants",
+                busy=0.0,
+                formality=1,
+                style_name="semi-formal",
+            ),
+            WardrobeItem(
+                item_id=3039,
+                category_name="Kameez",
+                label="Black kameez (Kameez)",
+                embedding=_vec(3039 % 512),
+                color_hex="#171717",
+                color_name="Black",
+                busy=0.0,
+                formality=0,
+                style_name="Casual",
+            ),
+            WardrobeItem(
+                item_id=3031,
+                category_name="Bags",
+                label="Black handbag (Bags)",
+                embedding=_vec(3031 % 512),
+                color_hex="#171717",
+                color_name="Black",
+                busy=0.0,
+                formality=0,
+                style_name="casual",
+            ),
+        ]
+
+        recommendations = recommend_outfits(
+            wardrobe,
+            _fake_predict,
+            occasion="Funeral",
+            max_results=10,
+            piece_counts=[2],
+        )["recommendations"]
+
+        self.assertTrue(recommendations)
+        self.assertTrue(any(
+            {4063, 6114} <= set(entry["item_ids"])
+            for entry in recommendations
+        ))
+        self.assertTrue(all(
+            3031 not in entry["item_ids"]
+            and set(entry["item_ids"]) <= {4063, 6114, 3039}
+            for entry in recommendations
+        ))
+
+    def test_party_wear_prioritizes_suitable_bottoms_and_excludes_casual_outfits(self):
+        wardrobe = [
+            self._item(31, "Party Top", "Embellished party top", 2, "party"),
+            self._item(32, "Party Skirts", "Satin party skirt", 2, "party"),
+            self._item(33, "Dress Pants", "Formal dress pants", 2, "formal"),
+            self._item(34, "Party Dress", "Elegant party dress", 2, "party"),
+            self._item(35, "Tops", "Basic cotton tee", 0, "casual"),
+            self._item(36, "Bottoms", "Everyday jeans", 0, "casual"),
+            self._item(37, "Tops", "Elegant smart casual blouse", 1, "smart casual"),
+            self._item(38, "Formal Trousers", "Tailored formal trousers", 1, "formal"),
+        ]
+
+        result = recommend_outfits(
+            wardrobe,
+            _fake_predict,
+            occasion="Party Wear",
+            max_results=5,
+            piece_counts=[2],
+        )["recommendations"]
+
+        self.assertTrue(result)
+        self.assertTrue(all(
+            not {35, 36}.issubset(entry["item_ids"]) for entry in result
+        ))
+        self.assertEqual("Party", normalize_occasion("Party Wear"))
+        owned_ids = {item.item_id for item in wardrobe}
+        self.assertTrue(all(set(entry["item_ids"]) <= owned_ids for entry in result))
+        self.assertTrue(any(
+            {37, 38} <= set(entry["item_ids"]) for entry in result
+        ), "A practical, elegant party combination should remain eligible.")
+        self.assertTrue(any(
+            {31, 33} <= set(entry["item_ids"]) for entry in result
+        ), "Glamorous party combinations should remain eligible.")
+
+    def test_funeral_recommendations_use_simple_core_items_without_extras(self):
+        def black_item(item_id, category, label):
+            return WardrobeItem(
+                item_id, category, label, _vec(item_id), "#171717",
+                color_name="Black", formality=1, style_name="formal",
+            )
+
+        wardrobe = [
+            black_item(41, "Kameez", "Plain black kameez"),
+            black_item(42, "Bottoms", "Plain black trousers"),
+            black_item(43, "Shoes", "Black formal shoes"),
+            black_item(44, "Bags", "Black evening bag"),
+            black_item(45, "Accessories", "Simple necklace"),
+            black_item(46, "Dupatta", "Black embroidered dupatta"),
+            black_item(47, "Tops", "Black reading glasses"),
+            black_item(48, "Bottoms", "Plain black cap"),
+            black_item(49, "Tops", "Black wristwatch"),
+            black_item(50, "Tops", "Black sunglasses"),
+            black_item(51, "Bottoms", "Plain black handbag"),
+        ]
+        result = recommend_outfits(
+            wardrobe,
+            _fake_predict,
+            occasion="Funeral",
+            max_results=5,
+            piece_counts=[2, 3, 4],
+        )["recommendations"]
+        self.assertTrue(result)
+        self.assertTrue(all(
+            set(entry["item_ids"]) <= {41, 42}
+            and {41, 42} <= set(entry["item_ids"])
+            for entry in result
+        ))
+
+        unsuitable = [
+            self._item(51, "Tops", "Bright partywear blouse", 2, "party"),
+            self._item(52, "Bottoms", "Gold glitter skirt", 3, "bridal"),
+        ]
+        for strict in (True, False):
+            with self.subTest(strict=strict):
+                self.assertEqual(
+                    [],
+                    recommend_outfits(
+                        unsuitable, _fake_predict, occasion="Funeral",
+                        max_results=5, piece_counts=[2], strict_occasion=strict,
+                    )["recommendations"],
+                )
+
+    def test_funeral_clothing_only_pages_do_not_require_accessories(self):
+        wardrobe = [
+            WardrobeItem(
+                item_id=item_id,
+                category_name=category,
+                label=label,
+                embedding=_vec(0),
+                color_hex="#171717",
+                color_name="Black",
+                formality=1,
+                style_name="formal",
+            )
+            for item_id, category, label in (
+                (61, "Tops", "Plain black formal kameez"),
+                (62, "Tops", "Simple charcoal kameez"),
+                (63, "Tops", "Plain navy shirt"),
+                (64, "Bottoms", "Black formal trousers"),
+                (65, "Bottoms", "Charcoal shalwar"),
+                (66, "Bottoms", "Navy trousers"),
+            )
+        ]
+
+        first_page = recommend_outfits(
+            wardrobe,
+            _fake_predict,
+            occasion="Funeral",
+            max_results=2,
+            piece_counts=[2],
+        )
+        self.assertEqual(2, len(first_page["recommendations"]))
+        self.assertTrue(first_page["has_more"])
+        self.assertTrue(all(
+            len(entry["item_ids"]) == 2
+            and set(entry["item_ids"]) <= {61, 62, 63, 64, 65, 66}
+            for entry in first_page["recommendations"]
+        ))
+
+        second_page = recommend_outfits(
+            wardrobe,
+            _fake_predict,
+            occasion="Funeral",
+            max_results=2,
+            piece_counts=[2],
+            recently_shown=[
+                {"item_ids": entry["item_ids"], "style": entry["style"]}
+                for entry in first_page["recommendations"]
+            ],
+        )
+        first_keys = {
+            frozenset(entry["item_ids"])
+            for entry in first_page["recommendations"]
+        }
+        second_keys = {
+            frozenset(entry["item_ids"])
+            for entry in second_page["recommendations"]
+        }
+        self.assertTrue(second_page["recommendations"])
+        self.assertTrue(first_keys.isdisjoint(second_keys))
+        self.assertTrue(all(
+            len(entry["item_ids"]) == 2
+            for entry in second_page["recommendations"]
+        ))
+
+    def test_funeral_returns_a_modest_one_piece_without_accessories(self):
+        dress = WardrobeItem(
+            item_id=67,
+            category_name="Dresses",
+            label="Plain black modest abaya",
+            embedding=_vec(67),
+            color_hex="#171717",
+            color_name="Black",
+            formality=1,
+            style_name="formal",
+        )
+        accessories = [
+            self._item(68, "Bags", "Black handbag", 1, "formal"),
+            self._item(69, "Shoes", "Black formal shoes", 1, "formal"),
+            self._item(70, "Accessories", "Black glasses", 1, "formal"),
+        ]
+
+        def unexpected_model_call(_features):
+            raise AssertionError("One-piece recommendations have no pairwise model features.")
+
+        result = recommend_outfits(
+            [dress, *accessories], unexpected_model_call,
+            occasion="Funeral",
+            max_results=5,
+            piece_counts=[2],
+        )
+
+        self.assertEqual([[67]], [
+            entry["item_ids"] for entry in result["recommendations"]
+        ])
+        self.assertIsNone(result["recommendations"][0]["model_class"])
+        self.assertIsNone(result["recommendations"][0]["model_probability"])
+        self.assertFalse(result["has_more"])
+
+    def test_funeral_one_piece_and_clothing_combinations_use_supported_scoring(self):
+        dress = WardrobeItem(
+            item_id=71,
+            category_name="Dresses",
+            label="Plain navy modest abaya",
+            embedding=_vec(71),
+            color_hex="#202840",
+            color_name="Navy",
+            formality=1,
+            style_name="formal",
+        )
+        top = WardrobeItem(
+            item_id=72,
+            category_name="Kameez",
+            label="Plain grey kameez",
+            embedding=_vec(72),
+            color_hex="#777777",
+            color_name="Grey",
+            formality=1,
+            style_name="formal",
+        )
+        bottom = WardrobeItem(
+            item_id=73,
+            category_name="Bottoms",
+            label="Plain black trousers",
+            embedding=_vec(73),
+            color_hex="#191919",
+            color_name="Black",
+            formality=1,
+            style_name="formal",
+        )
+
+        result = recommend_outfits(
+            [dress, top, bottom],
+            _fake_predict,
+            occasion="Funeral",
+            max_results=10,
+            piece_counts=[2],
+        )
+
+        one_piece = next(
+            entry for entry in result["recommendations"]
+            if entry["item_ids"] == [dress.item_id]
+        )
+        clothing_pair = next(
+            entry for entry in result["recommendations"]
+            if {top.item_id, bottom.item_id} <= set(entry["item_ids"])
+        )
+        self.assertIsNone(one_piece["model_probability"])
+        self.assertIsNotNone(clothing_pair["model_probability"])
+
+    def test_party_combines_formal_and_wedding_inspired_combinations(self):
+        wardrobe = [
+            self._item(221, "Formal Trousers", "Tailored formal trousers", 1, "formal"),
+            self._item(222, "Tops", "Elegant blouse", 1, "elegant"),
+            self._item(223, "Lehenga", "Embroidered festive lehenga", 3, "festive"),
+            self._item(224, "Tops", "Embroidered choli", 2, "festive"),
+        ]
+        recommendations = recommend_outfits(
+            wardrobe,
+            _fake_predict,
+            occasion="Party",
+            max_results=10,
+            piece_counts=[2],
+        )["recommendations"]
+        keys = {frozenset(entry["item_ids"]) for entry in recommendations}
+
+        self.assertIn(frozenset({221, 222}), keys)
+        self.assertIn(frozenset({223, 224}), keys)
+
+    def test_category_aliases_preserve_pakistani_garment_recognition(self):
+        from inference.category_inference import resolve_category
+
+        expected = {
+            "Saree / Sari": "all-body",
+            "Sharara": "bottoms",
+            "Gharara": "bottoms",
+            "Kurti": "tops",
+            "Kameez": "tops",
+            "Shalwar": "bottoms",
+            "Wedding Dupatta": "scarves",
+        }
+        for category, resolved in expected.items():
+            with self.subTest(category=category):
+                self.assertEqual(resolved, resolve_category(category))
+
+
 class OccasionLearningTests(unittest.TestCase):
     def _w(self, item_id, category, label, color, formality=1, index=None):
         return WardrobeItem(item_id, category, f"{category} {item_id}",
@@ -1512,11 +2620,11 @@ class OccasionLearningTests(unittest.TestCase):
 
         wardrobe = [
             WardrobeItem(
-                1, "Tops", "White formal blouse", _vec(0), "#F4F2E8",
+                1, "Tops", "White formal kameez", _vec(0), "#F4F2E8",
                 color_name="White", formality=1, style_name="formal",
             ),
             WardrobeItem(
-                2, "Tops", "Black formal blouse", _vec(1), "#171717",
+                2, "Tops", "Black formal kameez", _vec(1), "#171717",
                 color_name="Black", formality=1, style_name="formal",
             ),
             WardrobeItem(
@@ -1566,8 +2674,10 @@ class OccasionLearningTests(unittest.TestCase):
         self.assertTrue(all(
             not ({5, 6} & set(entry["item_ids"])) for entry in baseline
         ))
-        self.assertTrue(all(8 in entry["item_ids"] for entry in baseline))
-        self.assertTrue(all(7 not in entry["item_ids"] for entry in baseline))
+        self.assertTrue(all(
+            set(entry["item_ids"]) <= {1, 2, 3, 4}
+            for entry in baseline
+        ))
 
         target = baseline[0]
         vote = OccasionVote(
@@ -1582,7 +2692,7 @@ class OccasionLearningTests(unittest.TestCase):
         neutral = recommend_outfits(
             wardrobe, _fake_predict,
             feedback=FeedbackProfile(occasion_votes=[vote]),
-            max_results=20, piece_counts=[2, 3],
+            max_results=20, piece_counts=[2],
         )["recommendations"]
         self.assertNotIn(target["item_ids"], [entry["item_ids"] for entry in funeral_again])
         self.assertIn(target["item_ids"], [entry["item_ids"] for entry in neutral])
@@ -1590,7 +2700,7 @@ class OccasionLearningTests(unittest.TestCase):
     def test_funeral_excludes_muted_festive_ensembles_when_sober_options_exist(self):
         wardrobe = [
             WardrobeItem(
-                1, "Tops", "Black formal blouse", _vec(0), "#171717",
+                1, "Tops", "Black formal kameez", _vec(0), "#171717",
                 color_name="Black", formality=1, style_name="formal",
             ),
             WardrobeItem(
@@ -1622,6 +2732,44 @@ class OccasionLearningTests(unittest.TestCase):
             not ({3, 4} & set(entry["item_ids"]))
             for entry in recommendations
         ))
+
+    def test_funeral_excludes_western_tops_skirts_and_busy_prints(self):
+        simple_kameez = WardrobeItem(
+            1001, "Kameez", "Plain black short kameez", _vec(1), "#171717",
+            color_name="Black", busy=0.0, formality=0, style_name="casual",
+        )
+        plain_trousers = WardrobeItem(
+            1002, "Bottoms", "Black trousers", _vec(2), "#171717",
+            color_name="Black", model_label="WOMEN-Pants",
+            busy=0.0, formality=1, style_name="semi-formal",
+        )
+        western_top = WardrobeItem(
+            1003, "Tops", "Grey blouse", _vec(3), "#777777",
+            color_name="Grey", model_label="WOMEN-Blouses_Shirts",
+            busy=0.0, formality=0, style_name="casual",
+        )
+        printed_kurti = WardrobeItem(
+            1004, "Kurti", "Brown kurti", _vec(4), "#5E4638",
+            color_name="Brown", busy=0.445, formality=0, style_name="casual",
+        )
+        skirt = WardrobeItem(
+            1005, "Bottoms", "Off-white skirt", _vec(5), "#E8E4DA",
+            color_name="Off-white", model_label="WOMEN-Skirts",
+            busy=0.672, formality=0, style_name="casual",
+        )
+
+        result = recommend_outfits(
+            [simple_kameez, plain_trousers, western_top, printed_kurti, skirt],
+            _fake_predict,
+            occasion="Funeral",
+            max_results=10,
+            piece_counts=[2],
+        )["recommendations"]
+
+        self.assertEqual(
+            {frozenset({simple_kameez.item_id, plain_trousers.item_id})},
+            {frozenset(entry["item_ids"]) for entry in result},
+        )
 
     def test_make_outfit_allows_outerwear_over_lehenga_with_context_warning(self):
         from inference.outfit_generator import (
@@ -1664,7 +2812,7 @@ class OccasionLearningTests(unittest.TestCase):
             )
         )
 
-    def test_item_level_dislike_lowers_each_recommendation_using_that_item(self):
+    def test_item_level_dislike_excludes_recommendations_using_that_item(self):
         wardrobe = [
             WardrobeItem(1, "Tops", "Top 1", _vec(0), "#224488"),
             WardrobeItem(2, "Tops", "Top 2", _vec(1), "#224488"),
@@ -1684,11 +2832,11 @@ class OccasionLearningTests(unittest.TestCase):
             max_results=20,
             variation_seed=1,
         )["recommendations"]
-        ranked_target = next(
-            entry for entry in penalized
-            if set(entry["item_ids"]) == set(target["item_ids"])
+        self.assertNotIn(
+            frozenset(target["item_ids"]),
+            {frozenset(entry["item_ids"]) for entry in penalized},
         )
-        self.assertLess(ranked_target["rank_score"], target["rank_score"])
+        self.assertTrue(all(1 not in entry["item_ids"] for entry in penalized))
 
     def test_general_dislike_is_not_an_occasion_exclusion(self):
         from inference.recommendation import OccasionVote

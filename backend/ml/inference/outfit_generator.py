@@ -32,6 +32,9 @@ from inference.recommendation import (
     WardrobeItem,
     _as_v4_item,
     _hex_rgb,
+    _is_funeral_accessory,
+    _is_funeral_festive_item,
+    _is_funeral_sober_item,
     _normalize,
     _occasion_scores,
     category_key,
@@ -754,8 +757,16 @@ def _missing_message(
     selected_items: Sequence[WardrobeItem],
     missing_categories: Sequence[str],
     has_single_all_body: bool,
+    *,
+    funeral: bool = False,
 ) -> str:
     names = ", ".join(item.label for item in selected_items[:3])
+    if funeral:
+        return (
+            "No suitable clothing combinations are available for Funeral. "
+            "Choose understated clothing; accessories and festive garments "
+            "are not used."
+        )
     if has_single_all_body:
         return (
             f"Your wardrobe doesn't have enough complementary pieces (such as shoes, "
@@ -786,15 +797,40 @@ def generate_outfits_from_selection(
 ) -> dict:
     """Generate ranked, diverse, complete outfit suggestions from selected items."""
     feedback = feedback or FeedbackProfile()
+    is_funeral = normalize_occasion(occasion) == "Funeral"
+    requested_ids = list(dict.fromkeys(selected_item_ids))
+    omitted_funeral_ids: set[int] = set()
+    if is_funeral:
+        funeral_clothing_slots = {"tops", "bottoms", "all-body", "outerwear"}
+        available_ids = {item.item_id for item in wardrobe_items}
+        eligible_wardrobe = [
+            item for item in wardrobe_items
+            if resolve_slot(item) in funeral_clothing_slots
+            and not _is_funeral_accessory(item)
+            and _is_funeral_sober_item(item)
+            and not _is_funeral_festive_item(item)
+        ]
+        eligible_ids = {item.item_id for item in eligible_wardrobe}
+        omitted_funeral_ids = set(requested_ids).intersection(available_ids) - eligible_ids
+        wardrobe_items = eligible_wardrobe
+        selected_ids_ordered = [
+            item_id for item_id in requested_ids if item_id in eligible_ids
+        ]
+    else:
+        selected_ids_ordered = requested_ids
     by_id = {item.item_id: item for item in wardrobe_items}
-    selected_ids_ordered = list(dict.fromkeys(selected_item_ids))
     selected_items = [by_id[i] for i in selected_ids_ordered if i in by_id]
 
     if not selected_items:
         return {
             "outfits": [],
             "selected_item_ids": selected_ids_ordered,
-            "message": "None of the selected items have images ready for AI outfit generation.",
+            "message": (
+                "Select suitable clothing items for a Funeral look. "
+                "Accessories and festive garments are not used."
+                if is_funeral
+                else "None of the selected items have images ready for AI outfit generation."
+            ),
             "missing_categories": [],
             "candidates_checked": 0,
         }
@@ -882,6 +918,13 @@ def generate_outfits_from_selection(
             enriched_list = _enrich_core_combo(
                 core, wardrobe_by_slot, need_variations=need_variations
             )
+            if (
+                is_funeral
+                and len(core) == 1
+                and resolve_slot(core[0]) == "all-body"
+                and _is_valid_combo(core, require_complete=True)
+            ):
+                enriched_list.insert(0, core)
             for combo in enriched_list:
                 combo_key = frozenset(item.item_id for item in combo)
                 if combo_key in seen_combos:
@@ -907,12 +950,17 @@ def generate_outfits_from_selection(
             len(selected_items) == 1 and resolve_slot(selected_items[0]) == "all-body"
         )
         dedup_missing = list(dict.fromkeys(missing_categories))
-        if has_single_all_body and not dedup_missing:
+        if has_single_all_body and not dedup_missing and not is_funeral:
             dedup_missing = ["shoes", "bags", "accessories"]
         return {
             "outfits": [],
             "selected_item_ids": selected_ids_ordered,
-            "message": _missing_message(selected_items, dedup_missing, has_single_all_body),
+            "message": _missing_message(
+                selected_items,
+                dedup_missing,
+                has_single_all_body,
+                funeral=is_funeral,
+            ),
             "missing_categories": dedup_missing,
             "candidates_checked": 0,
         }
@@ -1061,23 +1109,33 @@ def generate_outfits_from_selection(
 
     # Build helpful note if complementary categories could expand styling options
     extra_missing: list[str] = []
-    if not wardrobe_by_slot.get("shoes"):
-        extra_missing.append("shoes")
-    if not wardrobe_by_slot.get("bags"):
-        extra_missing.append("bags")
+    if not is_funeral:
+        if not wardrobe_by_slot.get("shoes"):
+            extra_missing.append("shoes")
+        if not wardrobe_by_slot.get("bags"):
+            extra_missing.append("bags")
     dedup_missing = list(dict.fromkeys([*missing_categories, *extra_missing]))
 
     message = ""
     if len(picked) == 1 and single_seed_mode:
         message = (
-            "Only 1 complete outfit could be formed from your current wardrobe. "
-            "Add more complementary pieces (such as different bottoms, shoes, or bags) "
-            "for more variety."
+            "A suitable Funeral look is available without accessories."
+            if is_funeral
+            else (
+                "Only 1 complete outfit could be formed from your current wardrobe. "
+                "Add more complementary pieces (such as different bottoms, shoes, or bags) "
+                "for more variety."
+            )
         )
     elif missing_categories:
         message = (
             f"Some combinations couldn't be completed because your wardrobe is missing: "
             f"{', '.join(dict.fromkeys(missing_categories))}."
+        )
+    if is_funeral and omitted_funeral_ids and picked:
+        message = (
+            "Funeral outfit suggestions use suitable clothing only; selected "
+            "accessories or unsuitable garments were omitted."
         )
 
     return {

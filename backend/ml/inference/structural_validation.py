@@ -1,5 +1,6 @@
 from typing import Sequence
 
+from inference.category_inference import normalize_category_name
 from inference.fashion_compatibility import assess_fashion_compatibility
 
 
@@ -66,7 +67,7 @@ def validate_outfit_structure(
     shalwar_kameez_indices = [
         idx
         for idx, name in enumerate(category_names)
-        if _normalize_name(name) == "shalwar kameez"
+        if normalize_category_name(name) == "shalwar kameez"
     ]
 
     if len(top_indices) > 1:
@@ -132,7 +133,7 @@ def validate_outfit_structure(
             "Choose one for an outfit."
         )
 
-    names_of = lambda indices: {_normalize_name(category_names[i]) for i in indices}  # noqa: E731
+    names_of = lambda indices: {normalize_category_name(category_names[i]) for i in indices}  # noqa: E731
     body_names = names_of(all_body_indices)
     # Desi / formal ensembles that legitimately combine a full-body piece with
     # another layer: saree + blouse (+ petticoat), gown / sherwani + churidar,
@@ -153,7 +154,7 @@ def validate_outfit_structure(
             f"remove the extra top piece ({top_names})."
         )
 
-    if "lehenga" in { _normalize_name(name) for name in category_names } and top_indices:
+    if "lehenga" in {normalize_category_name(name) for name in category_names} and top_indices:
         for index in top_indices:
             explicit_label = " ".join(filter(None, (
                 category_names[index],

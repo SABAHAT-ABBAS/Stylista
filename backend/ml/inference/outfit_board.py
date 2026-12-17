@@ -275,7 +275,7 @@ def compose_board(
 
     left, right = MARGIN, BOARD_W - MARGIN
     if side:
-        right = int(BOARD_W * 0.60)
+        right = int(BOARD_W * 0.62)
     top_y, bottom_y = MARGIN, BOARD_H - MARGIN
 
     base_placement: tuple[Image.Image, int, int] | None = None

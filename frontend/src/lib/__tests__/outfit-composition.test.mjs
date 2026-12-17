@@ -31,7 +31,7 @@ registerHooks({
   },
 });
 
-const { layoutFlatLay } = await import(
+const { arrangeOutfitItems, layoutFlatLay } = await import(
   pathToFileURL(path.resolve(frontendRoot, 'src/lib/outfit-composition.ts')).href
 );
 const { slotFor } = await import(
@@ -97,6 +97,23 @@ test('places outerwear over the outfit and neckwear in the side column', () => {
   assert.ok(jacket.zIndex > 2);
   assert.ok(hijab.left >= jacket.left + jacket.width);
   assert.ok(muffler.left >= jacket.left + jacket.width);
+});
+
+test('composes multiple accessory types into one outfit preview', () => {
+  const selected = [
+    item(1, 'Tops', 'Navy shirt'),
+    item(2, 'Bottoms', 'Black trousers'),
+    item(3, 'Bags', 'Brown handbag'),
+    item(4, 'Dupatta', 'Ivory scarf'),
+    item(5, 'Accessories', 'Black glasses'),
+    item(6, 'Shoes', 'Black shoes'),
+  ];
+  const composition = arrangeOutfitItems(selected);
+  const visibleIds = layoutFlatLay(selected).map((position) => position.item.ItemId);
+
+  assert.deepEqual(composition.bags.map((piece) => piece.ItemId), [3]);
+  assert.deepEqual(composition.accessories.map((piece) => piece.ItemId), [4, 5]);
+  assert.deepEqual(visibleIds.sort((a, b) => a - b), [1, 2, 3, 4, 5, 6]);
 });
 
 test('preserves a top-category hoodie as a separate layer over the base top', () => {

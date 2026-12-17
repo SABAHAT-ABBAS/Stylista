@@ -645,7 +645,15 @@ def get_recommendations(
         from inference.clip_inference import ClipInferenceError, extract_text_embeddings
         from inference.color_inference import ColorInferenceError
         from inference.predictor import PredictionError, predict
-        from inference.recommendation import recommend_outfits
+        from inference.recommendation import (
+            _is_funeral_accessory,
+            _is_funeral_festive_item,
+            _is_funeral_preferred_garment,
+            _is_funeral_sober_item,
+            _resolve,
+            normalize_occasion,
+            recommend_outfits,
+        )
 
         items, photo_skipped = _wardrobe_items(eligible_rows)
         skipped = list(dict.fromkeys([
@@ -669,11 +677,40 @@ def get_recommendations(
             ],
             variation_seed=payload.variation_seed,
         )
+        if normalize_occasion(payload.occasion) == "Funeral":
+            funeral_accessory_ids = {
+                item.item_id for item in items if _is_funeral_accessory(item)
+            }
+            funeral_ineligible_ids = {
+                item.item_id
+                for item in items
+                if _resolve(item) in ("tops", "bottoms", "all-body", "outerwear")
+                and (
+                    not _is_funeral_sober_item(item)
+                    or _is_funeral_festive_item(item)
+                    or not _is_funeral_preferred_garment(item)
+                )
+            }
+            if funeral_accessory_ids or funeral_ineligible_ids:
+                result["recommendations"] = [
+                    entry for entry in result["recommendations"]
+                    if not (
+                        (funeral_accessory_ids | funeral_ineligible_ids)
+                        .intersection(entry["item_ids"])
+                    )
+                ]
+                if not result["recommendations"]:
+                    result["has_more"] = False
+                    result["message"] = (
+                        "No suitable simple, modest traditional clothing "
+                        "combinations are available in your wardrobe."
+                    )
     except (ClipInferenceError, ColorInferenceError, PredictionError) as exc:
         raise _ml_unavailable(exc) from exc
-    return RecommendationResponse(
+    response = RecommendationResponse(
         **result, skipped_item_ids=skipped, occasion=payload.occasion
     )
+    return response
 
 
 @router.post("/recommendations/feedback", response_model=FeedbackResponse)

@@ -7,7 +7,7 @@ from schemas.outfit import OutfitOccasion, normalize_occasion_alias
 
 
 class RecentlyShownOutfit(BaseModel):
-    item_ids: list[int] = Field(min_length=2, max_length=10)
+    item_ids: list[int] = Field(min_length=1, max_length=10)
     style: str = Field(default="", max_length=40)
 
 
@@ -46,8 +46,8 @@ class RecommendationEntry(BaseModel):
     piece_count: int
     template: str = ""
     style: str = ""
-    model_class: int
-    model_probability: float
+    model_class: int | None
+    model_probability: float | None
     rule_score: float = 0.0
     category_key: str = ""
     rank_score: float
@@ -60,6 +60,7 @@ class RecommendationResponse(BaseModel):
     message: str
     candidates_checked: int
     skipped_item_ids: list[int]
+    has_more: bool = False
     occasion: str | None = None
     note: str = (
         "Stylista pairs your pieces by style and occasion. Match scores are estimates."
@@ -73,7 +74,7 @@ FeedbackAction = Literal[
 
 
 class FeedbackRequest(BaseModel):
-    item_ids: list[int] = Field(min_length=2, max_length=10)
+    item_ids: list[int] = Field(min_length=1, max_length=10)
     liked: bool | None = Field(
         default=None, description="Legacy: true = like, false = dislike, null = clear"
     )

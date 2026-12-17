@@ -31,7 +31,7 @@ registerHooks({
   },
 });
 
-const { removeItemIds, uniqueOutfitsByItems } = await import(
+const { removeItemIds, toggleItemId, uniqueOutfitsByItems } = await import(
   pathToFileURL(path.resolve(frontendRoot, 'src/lib/recommendation-results.ts')).href
 );
 
@@ -55,6 +55,14 @@ test('preserves ranked distinct outfits that share a core garment', () => {
 test('removing a selected wardrobe item preserves the remaining selection order', () => {
   assert.deepEqual(removeItemIds([8, 3, 5], [3]), [8, 5]);
   assert.deepEqual(removeItemIds([8, 5], [99]), [8, 5]);
+});
+
+test('adding and removing selections preserves other accessory item IDs', () => {
+  const withBag = toggleItemId([1, 2], 3);
+  const withScarf = toggleItemId(withBag, 4);
+
+  assert.deepEqual(withScarf, [1, 2, 3, 4]);
+  assert.deepEqual(toggleItemId(withScarf, 3), [1, 2, 4]);
 });
 
 test('selection recall preserves every selected item beyond the first three', () => {

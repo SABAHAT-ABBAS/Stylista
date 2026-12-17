@@ -35,7 +35,7 @@ import {
 } from '@/lib/api';
 import { clearAuthToken, getAuthToken } from '@/lib/auth-storage';
 import { deriveFriendlyVerdict } from '@/lib/outfit-compatibility';
-import { removeItemIds } from '@/lib/recommendation-results';
+import { removeItemIds, toggleItemId } from '@/lib/recommendation-results';
 import { matchesClothingSearch } from '@/lib/wardrobe-search';
 
 const OCCASIONS: OutfitOccasion[] = [
@@ -47,7 +47,6 @@ const OCCASIONS: OutfitOccasion[] = [
   'Wedding',
   'Funeral',
   'Daily Wear',
-  'Festive',
   'Travel',
   'Other',
 ];
@@ -73,11 +72,19 @@ export default function OutfitBuilderScreen() {
     outfitId?: string;
     itemIds?: string | string[];
     season?: string;
+    occasion?: string | string[];
   }>();
-  const { outfitId: outfitIdParam, itemIds: itemIdsParam } = params;
+  const {
+    outfitId: outfitIdParam,
+    itemIds: itemIdsParam,
+    occasion: occasionParam,
+  } = params;
   const outfitId = outfitIdParam ? Number(outfitIdParam) : null;
   const isEditing = outfitId !== null;
   const requestedItemIds = Array.isArray(itemIdsParam) ? itemIdsParam[0] : itemIdsParam;
+  const requestedOccasion = Array.isArray(occasionParam)
+    ? occasionParam[0]
+    : occasionParam;
   const initializedRef = useRef(false);
   const [token, setToken] = useState<string | null>(null);
   const [wardrobeItems, setWardrobeItems] = useState<ClothingItem[]>([]);
@@ -235,6 +242,15 @@ export default function OutfitBuilderScreen() {
         setSelectedItemIds(
           items.filter((item) => requestedIdSet.has(item.ItemId)).map((item) => item.ItemId),
         );
+        const suggestedOccasion = requestedOccasion?.trim();
+        if (suggestedOccasion) {
+          const matchingOccasion = OCCASIONS.find(
+            (value) => value.toLowerCase() === suggestedOccasion.toLowerCase(),
+          );
+          setOccasions([matchingOccasion ?? 'Other']);
+          setOutfitName(`${suggestedOccasion} look`);
+          if (!matchingOccasion) setDescription(`For ${suggestedOccasion}`);
+        }
         initializedRef.current = true;
       }
     } catch (loadError) {
@@ -247,7 +263,7 @@ export default function OutfitBuilderScreen() {
     } finally {
       setLoading(false);
     }
-  }, [outfitId, requestedItemIds]);
+  }, [outfitId, requestedItemIds, requestedOccasion]);
 
   useFocusEffect(
     useCallback(() => {
@@ -291,9 +307,7 @@ export default function OutfitBuilderScreen() {
   function toggleItem(itemId: number): void {
     compatibilityRequestIdRef.current += 1;
     setCheckingCompatibility(false);
-    setSelectedItemIds((current) =>
-      current.includes(itemId) ? current.filter((id) => id !== itemId) : [...current, itemId],
-    );
+    setSelectedItemIds((current) => toggleItemId(current, itemId));
   }
 
   function removeSelectedItem(itemId: number): void {
