@@ -8,7 +8,11 @@ ML_DIR = Path(__file__).resolve().parents[1]
 if str(ML_DIR) not in sys.path:
     sys.path.insert(0, str(ML_DIR))
 
-from inference.outfit_board import BACKGROUND, compose_board, _tight  # noqa: E402
+from inference.outfit_board import (  # noqa: E402
+    BACKGROUND,
+    _tight,
+    compose_board,
+)
 from inference.outfit_composer import slot_for  # noqa: E402
 
 
@@ -132,6 +136,111 @@ class OutfitBoardTests(unittest.TestCase):
         self.assertLessEqual(max(abs(shirt_pixel[index] - (210, 35, 52)[index]) for index in range(3)), 15)
         self.assertEqual((34, 78, 165), coat_pixel)
 
+    def test_coats_cardigans_blazers_and_jackets_share_open_layer_geometry(self):
+        red = (210, 35, 52)
+        blue = (34, 78, 165)
+        shirt = Image.new("RGBA", (160, 220), (0, 0, 0, 0))
+        ImageDraw.Draw(shirt).polygon(
+            [(54, 18), (106, 18), (132, 42), (159, 68), (143, 125),
+             (119, 108), (110, 208), (50, 208), (41, 108), (17, 125),
+             (1, 68), (28, 42)],
+            fill=red + (255,),
+        )
+        layer = Image.new("RGBA", (170, 210), (0, 0, 0, 0))
+        ImageDraw.Draw(layer).polygon(
+            [(57, 14), (113, 14), (139, 38), (169, 68), (151, 105),
+             (128, 84), (121, 196), (49, 196), (42, 84), (19, 105),
+             (1, 68), (31, 38)],
+            fill=blue + (255,),
+        )
+
+        names = (
+            "Black jacket",
+            "Black coat",
+            "Charcoal coat",
+            "Off-white cardigan",
+            "Tailored blazer",
+        )
+        boards = [
+            compose_board([
+                ("Tops", "Charcoal shirt", shirt),
+                ("Outerwear", name, layer),
+            ])
+            for name in names
+        ]
+        reference = boards[0]
+        for name, board in zip(names[1:], boards[1:]):
+            self.assertIsNone(
+                ImageChops.difference(reference, board).getbbox(),
+                f"{name} must use the same aligned front-opening composition as a jacket.",
+            )
+
+        layer_box = color_bounds(reference, blue)
+        chest_y = layer_box[1] + int((layer_box[3] - layer_box[1]) * 0.48)
+        neckline_y = layer_box[1] + int((layer_box[3] - layer_box[1]) * 0.2)
+        center_x = (layer_box[0] + layer_box[2]) // 2
+        self.assertTrue(
+            pixel_matches(reference, center_x, neckline_y, red),
+            "The inner neckline should be visible inside the outerwear collar.",
+        )
+        visible_shirt_columns = [
+            x
+            for x in range(layer_box[0], layer_box[2])
+            if pixel_matches(reference, x, chest_y, red)
+        ]
+        self.assertGreater(
+            max(visible_shirt_columns) - min(visible_shirt_columns) + 1,
+            int((layer_box[2] - layer_box[0]) * 0.25),
+            "The inner shirt should show through a broad front opening, not a narrow strip.",
+        )
+
+        source_box = _tight(layer).getchannel("A").getbbox()
+        source_ratio = (source_box[2] - source_box[0]) / (source_box[3] - source_box[1])
+        rendered_ratio = (layer_box[2] - layer_box[0]) / (layer_box[3] - layer_box[1])
+        self.assertAlmostEqual(
+            rendered_ratio,
+            source_ratio,
+            delta=0.025,
+            msg="Outerwear must retain its source aspect ratio.",
+        )
+
+    def test_full_body_underlayer_stays_continuous_through_the_outerwear_opening(self):
+        red = (220, 210, 190)
+        blue = (115, 105, 70)
+        body = Image.new("RGBA", (180, 400), (0, 0, 0, 0))
+        ImageDraw.Draw(body).polygon(
+            [(65, 12), (115, 12), (145, 44), (175, 70), (150, 155),
+             (120, 132), (112, 390), (68, 390), (60, 132), (30, 155),
+             (5, 70), (35, 44)],
+            fill=red + (255,),
+        )
+        coat = Image.new("RGBA", (190, 250), (0, 0, 0, 0))
+        ImageDraw.Draw(coat).polygon(
+            [(64, 10), (126, 10), (151, 42), (188, 78), (168, 122),
+             (143, 98), (137, 238), (53, 238), (47, 98), (22, 122),
+             (2, 78), (39, 42)],
+            fill=blue + (255,),
+        )
+
+        board = compose_board([
+            ("Dresses", "Black jumpsuit", body),
+            ("Outerwear", "Charcoal coat", coat),
+        ])
+        body_box = color_bounds(board, red)
+        coat_box = color_bounds(board, blue)
+        center_x = (coat_box[0] + coat_box[2]) // 2
+        for fraction in (0.25, 0.45, 0.65, 0.82):
+            y = body_box[1] + int((body_box[3] - body_box[1]) * fraction)
+            self.assertTrue(
+                pixel_matches(board, center_x, y, red),
+                f"The jumpsuit should stay visible and continuous at {fraction:.0%} of its length.",
+            )
+        self.assertGreater(
+            body_box[3],
+            coat_box[1],
+            "The full-body garment must remain present beneath the coat through its hem.",
+        )
+
     def test_long_coat_keeps_trousers_visible_through_open_front_and_shoes_present(self):
         sweater = Image.new("RGBA", (100, 150), (230, 230, 230, 255))
         trousers = Image.new("RGBA", (100, 180), (25, 70, 180, 255))
@@ -155,6 +264,12 @@ class OutfitBoardTests(unittest.TestCase):
         self.assertTrue(
             visible_through_opening,
             "Trousers should show through the open coat center.",
+        )
+        shirt_box = color_bounds(board, (230, 230, 230))
+        gap_y = (shirt_box[3] + trouser_box[1]) // 2
+        self.assertTrue(
+            pixel_matches(board, center_x, gap_y, (115, 105, 70)),
+            "Keep the coat opaque where neither the shirt nor trousers provide an underlay.",
         )
         self.assertTrue(color_bounds(board, (145, 45, 50)))
 
@@ -197,17 +312,19 @@ class OutfitBoardTests(unittest.TestCase):
             int((dress_box[3] - dress_box[1]) * 0.85),
             "The coat should scale up to suit a long dress underneath.",
         )
-        self.assertGreater(
-            dress_box[3],
-            coat_box[3],
-            "The dress hem should remain visible below the coat.",
-        )
         self.assertTrue(
             any(
                 pixel_matches(board, (coat_box[0] + coat_box[2]) // 2, y, (220, 210, 190))
                 for y in range(coat_box[1], coat_box[3])
             ),
             "The dress should remain visible through the coat's open center.",
+        )
+        self.assertTrue(
+            any(
+                pixel_matches(board, (coat_box[0] + coat_box[2]) // 2, y, (220, 210, 190))
+                for y in range(max(dress_box[1], dress_box[3] - 8), dress_box[3])
+            ),
+            "The dress must remain intact through its hem beneath the coat.",
         )
 
     def test_sweater_layer_keeps_shirt_collar_sleeves_and_hem_visible(self):

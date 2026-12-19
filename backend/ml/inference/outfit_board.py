@@ -7,6 +7,9 @@ smaller pieces (layer, hijab/dupatta, bag, shoes) stack in a right column.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+
+import numpy as np
 from PIL import Image
 
 from inference.outfit_composer import slot_for
@@ -49,96 +52,243 @@ def _paste(
     return fitted, x, y
 
 
-def _open_front(
-    layer: Image.Image,
-    variation: str,
-) -> Image.Image:
-    """Create an open center while retaining the garment's two front panels."""
-    import numpy as np
-
-    top_open, hem_open = {
-        "layered": (0.12, 0.15),
-        "open": (0.18, 0.13),
-    }.get(variation, (0.10, 0.16))
-    rows = np.arange(layer.height, dtype=np.float32)[:, None] / max(1, layer.height)
-    cols = (
-        np.abs(np.arange(layer.width, dtype=np.float32)[None, :] - layer.width / 2)
-        / layer.width
-    )
-    half_open = np.where(
-        rows < 0.3,
-        top_open - (top_open - hem_open) * rows / 0.3,
-        hem_open,
-    )
-    opening = np.clip((half_open - cols) / 0.025, 0, 1)
-    opened = layer.convert("RGBA").copy()
-    alpha = np.asarray(opened.getchannel("A"), dtype=np.float32) * (1 - opening)
-    opened.putalpha(Image.fromarray(alpha.astype(np.uint8)))
-    return opened
+@dataclass(frozen=True)
+class _GarmentLandmarks:
+    y_shoulder: int
+    shoulder_left: int
+    shoulder_right: int
+    shoulder_width: int
+    torso_center: float
+    hem_y: int
 
 
-def _wear_layer(top: Image.Image, layer: Image.Image, mode: str = "editorial") -> Image.Image:
-    """Approximate an upper layer while keeping the base garment visible."""
-    import numpy as np
+def _garment_landmarks(image: Image.Image) -> _GarmentLandmarks:
+    """Measure shoulder and torso anchors from a tightly cropped alpha mask."""
+    mask = np.asarray(_tight(image).getchannel("A")) > 16
+    height, width = mask.shape
+    row_widths = mask.sum(axis=1)
+    visible_rows = np.flatnonzero(row_widths)
+    if visible_rows.size == 0:
+        return _GarmentLandmarks(0, 0, width, width, width / 2, height - 1)
 
-    top_width = int(top.width * 1.08)
-    top = top.resize(
-        (top_width, max(1, int(top.height * top_width / top.width))),
-        Image.LANCZOS,
+    top_y = int(visible_rows[0])
+    hem_y = int(visible_rows[-1])
+    upper_end = min(hem_y + 1, top_y + max(2, int(height * 0.4)))
+    shoulder_band = np.arange(top_y, upper_end)
+    smoothed_widths = np.convolve(
+        row_widths.astype(np.float32),
+        np.ones(5, dtype=np.float32) / 5,
+        mode="same",
     )
-    layer_width_factor = {
-        "sweater": 0.78,
-        "closed": 1.08,
-        "layered": 1.12,
-        "editorial": 1.20,
-        "open": 1.30,
-    }.get(mode, 1.20)
-    layer_width = int(top_width * layer_width_factor)
-    layer = layer.resize(
-        (layer_width, max(1, int(layer.height * layer_width / layer.width))),
-        Image.LANCZOS,
-    )
-    width = max(top_width, layer_width)
-    top_x = (width - top_width) // 2
-    layer_x = (width - layer_width) // 2
-    top_offset_y = 0 if mode == "sweater" else int(layer.height * 0.02)
-    layer_offset_y = int(layer.height * 0.08) if mode == "sweater" else 0
-    height = max(top_offset_y + top.height, layer_offset_y + layer.height)
-    worn = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    worn.alpha_composite(top, (top_x, top_offset_y))
-
-    rows = np.arange(layer.height, dtype=np.float32)[:, None] / max(1, layer.height)
-    cols = (
-        np.abs(np.arange(layer.width, dtype=np.float32)[None, :] - layer.width / 2)
-        / layer.width
-    )
-    top_open, body_open = {
-        "sweater": (0.0, 0.0),
-        "closed": (0.07, 0.0),
-        "layered": (0.10, 0.07),
-        "editorial": (0.14, 0.09),
-        "open": (0.18, 0.12),
-    }.get(mode, (0.14, 0.09))
-    half_open = np.where(
-        rows < 0.3,
-        top_open - (top_open - body_open) * rows / 0.3,
-        body_open,
-    )
-    opening = np.clip((half_open - cols) / 0.025, 0, 1)
-    if mode not in ("open",):
-        underlay = np.zeros((layer.height, layer.width), dtype=np.float32)
-        underlay_height = min(layer.height, worn.height)
-        underlay[:underlay_height] = (
-            np.asarray(worn.getchannel("A"), dtype=np.float32)[
-                :underlay_height, layer_x:layer_x + layer.width
-            ] / 255.0
+    peak_width = float(smoothed_widths[shoulder_band].max())
+    shoulder_candidates = shoulder_band[
+        smoothed_widths[shoulder_band] >= peak_width * 0.78
+    ]
+    y_shoulder = int(shoulder_candidates[0]) if shoulder_candidates.size else top_y
+    shoulder_columns = np.flatnonzero(mask[y_shoulder])
+    if shoulder_columns.size == 0:
+        visible_shoulder_rows = shoulder_band[
+            np.any(mask[shoulder_band], axis=1)
+        ]
+        y_shoulder = (
+            int(
+                visible_shoulder_rows[
+                    np.argmin(np.abs(visible_shoulder_rows - y_shoulder))
+                ]
+            )
+            if visible_shoulder_rows.size
+            else top_y
         )
-        opening *= underlay
-    alpha = np.asarray(layer.getchannel("A"), dtype=np.float32) * (1 - opening)
-    opened = layer.copy()
-    opened.putalpha(Image.fromarray(alpha.astype(np.uint8)))
+        shoulder_columns = np.flatnonzero(mask[y_shoulder])
+    shoulder_left = int(shoulder_columns[0])
+    shoulder_right = int(shoulder_columns[-1]) + 1
 
-    worn.alpha_composite(opened, (layer_x, layer_offset_y))
+    torso_start = min(hem_y, max(y_shoulder, top_y + int(height * 0.32)))
+    torso_end = min(hem_y + 1, max(torso_start + 1, top_y + int(height * 0.68)))
+    torso_centers = []
+    for row in range(torso_start, torso_end):
+        columns = np.flatnonzero(mask[row])
+        if columns.size:
+            torso_centers.append((int(columns[0]) + int(columns[-1]) + 1) / 2)
+    torso_center = float(np.median(torso_centers)) if torso_centers else width / 2
+
+    return _GarmentLandmarks(
+        y_shoulder=y_shoulder,
+        shoulder_left=shoulder_left,
+        shoulder_right=shoulder_right,
+        shoulder_width=max(1, shoulder_right - shoulder_left),
+        torso_center=torso_center,
+        hem_y=hem_y,
+    )
+
+
+def _wear_layer(
+    top: Image.Image,
+    layer: Image.Image,
+    mode: str = "editorial",
+    bottom_layout: tuple[Image.Image, float, float, float] | None = None,
+) -> Image.Image:
+    """Align an outer layer to the inner shoulders and preserve its front opening."""
+    top = _tight(top).convert("RGBA")
+    layer = _tight(layer).convert("RGBA")
+    if mode == "sweater":
+        top_width = round(top.width * 1.08)
+        top = top.resize(
+            (top_width, max(1, round(top.height * top_width / top.width))),
+            Image.LANCZOS,
+        )
+        layer_width = round(top_width * 0.78)
+        layer = layer.resize(
+            (layer_width, max(1, round(layer.height * layer_width / layer.width))),
+            Image.LANCZOS,
+        )
+        width = max(top.width, layer.width)
+        top_x = (width - top.width) // 2
+        layer_x = (width - layer.width) // 2
+        layer_y = round(layer.height * 0.08)
+        worn = Image.new(
+            "RGBA",
+            (width, max(top.height, layer_y + layer.height)),
+            (0, 0, 0, 0),
+        )
+        worn.alpha_composite(top, (top_x, 0))
+        worn.alpha_composite(layer, (layer_x, layer_y))
+        return worn
+
+    inner_marks = _garment_landmarks(top)
+    layer_marks = _garment_landmarks(layer)
+
+    scale = min(
+        inner_marks.shoulder_width * 1.15 / layer_marks.shoulder_width,
+        MAX_UPSCALE,
+    )
+    layer = layer.resize(
+        (
+            max(1, round(layer.width * scale)),
+            max(1, round(layer.height * scale)),
+        ),
+        Image.LANCZOS,
+    )
+    layer_marks = _garment_landmarks(layer)
+
+    layer_x = round(inner_marks.torso_center - layer_marks.torso_center)
+    layer_y = inner_marks.y_shoulder - layer_marks.y_shoulder - 3
+    min_x = min(0, layer_x)
+    min_y = min(0, layer_y)
+    max_x = max(top.width, layer_x + layer.width)
+    max_y = max(top.height, layer_y + layer.height)
+    top_offset = (-min_x, -min_y)
+    layer_offset = (layer_x - min_x, layer_y - min_y)
+
+    top_alpha = np.array(top.getchannel("A"), copy=True)
+    layer_alpha = np.array(layer.getchannel("A"), copy=True)
+    outerwear_silhouette = layer_alpha > 16
+    front_opening = np.zeros_like(outerwear_silhouette)
+
+    if mode not in ("sweater", "closed"):
+        opening_widths = {
+            "layered": (0.1, 0.2),
+            "open": (0.12, 0.23),
+            "editorial": (0.14, 0.2),
+        }
+        top_open, hem_open = opening_widths.get(mode, opening_widths["editorial"])
+        rows = np.arange(layer.height, dtype=np.float32)[:, None]
+        columns = (
+            np.abs(
+                np.arange(layer.width, dtype=np.float32)[None, :]
+                - layer_marks.torso_center
+            )
+            / layer.width
+        )
+        progress = np.clip(
+            rows / max(1, layer_marks.hem_y),
+            0,
+            1,
+        )
+        half_open = top_open + (hem_open - top_open) * progress
+        opening = np.clip((half_open - columns) / 0.025, 0, 1)
+
+        source_rows = (
+            np.arange(layer.height) + layer_offset[1] - top_offset[1]
+        )
+        source_columns = (
+            np.arange(layer.width) + layer_offset[0] - top_offset[0]
+        )
+        valid_rows = np.flatnonzero(
+            (source_rows >= 0) & (source_rows < top.height)
+        )
+        valid_columns = np.flatnonzero(
+            (source_columns >= 0) & (source_columns < top.width)
+        )
+        underlay = np.zeros_like(opening)
+        if valid_rows.size and valid_columns.size:
+            underlay[np.ix_(valid_rows, valid_columns)] = (
+                top_alpha[
+                    np.ix_(source_rows[valid_rows], source_columns[valid_columns])
+                ]
+                / 255.0
+            )
+        base_hem_on_layer = (
+            top_offset[1] + inner_marks.hem_y - layer_offset[1]
+        )
+        underlay[np.arange(layer.height) >= base_hem_on_layer, :] = 0
+        if bottom_layout is not None:
+            bottom, scale_ratio, bottom_left, bottom_top = bottom_layout
+            bottom_alpha = np.asarray(_tight(bottom).getchannel("A"))
+            bottom_rows_count = max(1, round(bottom.height * scale_ratio))
+            bottom_columns_count = max(1, round(bottom.width * scale_ratio))
+            bottom_alpha = np.asarray(
+                Image.fromarray(bottom_alpha).resize(
+                    (bottom_columns_count, bottom_rows_count),
+                    Image.Resampling.LANCZOS,
+                )
+            )
+            bottom_rows = (
+                np.arange(layer.height) + layer_offset[1] - round(bottom_top)
+            )
+            bottom_columns = (
+                np.arange(layer.width) + layer_offset[0] - round(bottom_left)
+            )
+            valid_rows = np.flatnonzero(
+                (bottom_rows >= 0) & (bottom_rows < bottom_rows_count)
+            )
+            valid_columns = np.flatnonzero(
+                (bottom_columns >= 0) & (bottom_columns < bottom_columns_count)
+            )
+            if valid_rows.size and valid_columns.size:
+                underlay[np.ix_(valid_rows, valid_columns)] = (
+                    bottom_alpha[
+                        np.ix_(bottom_rows[valid_rows], bottom_columns[valid_columns])
+                    ]
+                    / 255.0
+                )
+
+        opening *= underlay
+        front_opening = opening > 0.05
+        layer_alpha = np.rint(layer_alpha * (1 - opening)).astype(np.uint8)
+
+        top_rows = np.arange(top.height) + top_offset[1] - layer_offset[1]
+        top_columns = np.arange(top.width) + top_offset[0] - layer_offset[0]
+        for row, layer_row in enumerate(top_rows):
+            if layer_row < 0:
+                top_alpha[row] = 0
+                continue
+            if layer_row > layer_marks.hem_y:
+                continue
+            valid = (top_columns >= 0) & (top_columns < layer.width)
+            allowed = np.zeros(top.width, dtype=bool)
+            allowed[valid] = (
+                outerwear_silhouette[layer_row, top_columns[valid]]
+                | front_opening[layer_row, top_columns[valid]]
+            )
+            top_alpha[row, ~allowed] = 0
+
+        top.putalpha(Image.fromarray(top_alpha))
+
+    layer.putalpha(Image.fromarray(layer_alpha))
+    worn = Image.new("RGBA", (max_x - min_x, max_y - min_y), (0, 0, 0, 0))
+    worn.alpha_composite(top, top_offset)
+    worn.alpha_composite(layer, layer_offset)
     return worn
 
 
@@ -149,7 +299,6 @@ def compose_board(
     """Lay the main garments together and arrange accessories alongside them."""
     canvas = Image.new("RGBA", (BOARD_W, BOARD_H), BACKGROUND + (255,))
     tops, bottoms, bodies, layers, side = [], [], [], [], []
-    coat_layers: list[tuple[Image.Image, str]] = []
     normalized_pieces = []
     for piece in pieces:
         if len(piece) == 3:
@@ -209,16 +358,6 @@ def compose_board(
     else:
         layers += [(image, item_name, "Tops") for _, image, item_name in tops[1:]]
 
-    def is_coat_layer(item_name: str) -> bool:
-        return "coat" in item_name.lower() or "trench" in item_name.lower()
-
-    coat_layers = [
-        (image, item_name)
-        for image, item_name, _ in layers
-        if is_coat_layer(item_name)
-    ]
-    layers = [entry for entry in layers if not is_coat_layer(entry[1])]
-
     def layer_rank(entry: tuple[Image.Image, str, str]) -> int:
         name = entry[1].lower()
         if any(
@@ -239,17 +378,73 @@ def compose_board(
 
     if layers and (main_top is not None or main_body is not None):
         layer_mode = variation if variation in ("layered", "open") else "editorial"
-        base = main_body if main_body is not None else main_top[1]
-        for layer, item_name, _ in layers:
-            name = item_name.lower()
-            if any(
-                word in name
-                for word in ("sweater", "pullover", "knit vest", "sweater vest")
-            ):
-                mode = "sweater"
+        base_without_layers = main_body if main_body is not None else main_top[1]
+        has_side_column = bool(side or len(bodies) > 1 or len(bottoms) > 1)
+
+        def compose_layers(
+            bottom_layout: tuple[Image.Image, float, float, float] | None = None,
+        ) -> Image.Image:
+            result = base_without_layers
+            for layer, item_name, _ in layers:
+                name = item_name.lower()
+                if any(
+                    word in name
+                    for word in ("sweater", "pullover", "knit vest", "sweater vest")
+                ):
+                    mode = "sweater"
+                else:
+                    mode = layer_mode
+                result = _wear_layer(
+                    result,
+                    layer,
+                    mode,
+                    bottom_layout=bottom_layout,
+                )
+            return result
+
+        base = compose_layers()
+        if main_bottom is not None and main_body is None:
+            height = BOARD_H - MARGIN * 2
+            right = int(BOARD_W * 0.62) if has_side_column else BOARD_W - MARGIN
+            split = 0.50 if main_top[0] == "longTop" else 0.43
+            top_box = (MARGIN, MARGIN, right, MARGIN + int(height * split))
+            if variation == "front-tuck":
+                top_box = (MARGIN, MARGIN, right, MARGIN + int(height * 0.48))
+                bottom_box = (
+                    MARGIN + 30,
+                    MARGIN + int(height * 0.41),
+                    right - 30,
+                    BOARD_H - MARGIN,
+                )
             else:
-                mode = layer_mode
-            base = _wear_layer(base, layer, mode)
+                waistband_y = MARGIN + int(height * (split - 0.025))
+                bottom_box = (
+                    MARGIN + 30,
+                    waistband_y,
+                    right - 30,
+                    BOARD_H - MARGIN,
+                )
+            fitted_top = _fit(base, top_box[2] - top_box[0], top_box[3] - top_box[1])
+            fitted_bottom = _fit(
+                main_bottom,
+                bottom_box[2] - bottom_box[0],
+                bottom_box[3] - bottom_box[1],
+            )
+            top_x = top_box[0] + (top_box[2] - top_box[0] - fitted_top.width) // 2
+            top_y = top_box[3] - fitted_top.height
+            bottom_x = bottom_box[0] + (
+                bottom_box[2] - bottom_box[0] - fitted_bottom.width
+            ) // 2
+            bottom_y = bottom_box[1]
+            top_scale = fitted_top.width / base.width
+            bottom_scale = fitted_bottom.width / main_bottom.width
+            bottom_layout = (
+                main_bottom,
+                bottom_scale / top_scale,
+                (bottom_x - top_x) / top_scale,
+                (bottom_y - top_y) / top_scale,
+            )
+            base = compose_layers(bottom_layout)
         if main_body is not None:
             main_body = base
         else:
@@ -258,9 +453,6 @@ def compose_board(
     side += [("layer", image) for image, _, _ in layers]
     side += [("accessory", image) for image in bodies[1:]]
     side += [("accessory", image) for image in bottoms[1:]]
-    if main_body is None and main_top is None and main_bottom is None and coat_layers:
-        image, _ = coat_layers.pop(0)
-        main_top = ("top", image)
     if main_body is None and main_top is None and main_bottom is None and side:
         main_index = next(
             (
@@ -278,7 +470,6 @@ def compose_board(
         right = int(BOARD_W * 0.62)
     top_y, bottom_y = MARGIN, BOARD_H - MARGIN
 
-    base_placement: tuple[Image.Image, int, int] | None = None
     if side:
         side.sort(key=lambda entry: SIDE_ORDER.index(entry[0]) if entry[0] in SIDE_ORDER else 3)
         x0, x1 = right + 24, BOARD_W - MARGIN
@@ -295,7 +486,7 @@ def compose_board(
                 _paste(canvas, image, (x0, y, x1, y + item_height))
 
     if main_body is not None:
-        base_placement = _paste(canvas, main_body, (left, top_y, right, bottom_y))
+        _paste(canvas, main_body, (left, top_y, right, bottom_y))
     else:
         height = bottom_y - top_y
         if main_top is not None and main_bottom is not None:
@@ -304,57 +495,20 @@ def compose_board(
             if variation == "front-tuck":
                 top_box = (left, top_y, right, top_y + int(height * 0.48))
                 bottom_box = (left + 30, top_y + int(height * 0.41), right - 30, bottom_y)
-                base_placement = _paste(canvas, main_top[1], top_box, valign="bottom")
+                _paste(canvas, main_top[1], top_box, valign="bottom")
                 _paste(canvas, main_bottom, bottom_box, valign="top")
             else:
                 waistband_y = top_y + int(height * (split - 0.025))
                 bottom_box = (left + 30, waistband_y, right - 30, bottom_y)
                 _paste(canvas, main_bottom, bottom_box, valign="top")
-                base_placement = _paste(canvas, main_top[1], top_box, valign="bottom")
+                _paste(canvas, main_top[1], top_box, valign="bottom")
         elif main_top is not None:
-            base_placement = _paste(
+            _paste(
                 canvas,
                 main_top[1],
                 (left, top_y, right, bottom_y),
             )
         elif main_bottom is not None:
             _paste(canvas, main_bottom, (left, top_y, right, bottom_y))
-
-    main_width = right - left
-    outfit_height = bottom_y - top_y
-    if coat_layers:
-        long_underlayer = (
-            main_body is not None
-            or (main_top is not None and main_top[0] == "longTop")
-        )
-        if base_placement is not None:
-            base_image, base_x, base_y = base_placement
-            center_x = base_x + base_image.width // 2
-            target_width = int(base_image.width * (1.08 if long_underlayer else 1.02))
-            anchor_y = base_y
-        else:
-            center_x = (left + right) // 2
-            target_width = int(main_width * 0.58)
-            anchor_y = top_y
-        max_height = int(outfit_height * (0.90 if long_underlayer else 0.78))
-        for coat, _ in coat_layers:
-            scale = min(
-                target_width / coat.width,
-                max_height / coat.height,
-                MAX_UPSCALE,
-            )
-            size = (
-                max(1, int(coat.width * scale)),
-                max(1, int(coat.height * scale)),
-            )
-            fitted = coat.convert("RGBA").resize(size, Image.LANCZOS)
-            opened = _open_front(fitted, variation)
-            x = center_x - opened.width // 2
-            _paste(
-                canvas,
-                opened,
-                (x, anchor_y, x + opened.width, anchor_y + opened.height),
-                valign="top",
-            )
 
     return canvas.convert("RGB")
