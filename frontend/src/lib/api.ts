@@ -5,7 +5,6 @@ export interface AuthUser {
   FullName: string;
   Email: string;
 }
-
 export interface RegistrationPayload {
   FullName: string;
   Email: string;
@@ -888,97 +887,6 @@ export function editOutfitWithAI(
   return request<OutfitAIEditResponse>('/outfits/ai-edit', {
     method: 'POST',
     body: payload,
-    token,
-  });
-}
-
-// ---------------------------------------------------------------------------
-// Mannequin Virtual Try-On (FASHN VTON v1.5 via independent GPU worker)
-// ---------------------------------------------------------------------------
-
-export type MannequinGender = 'female' | 'male';
-
-export type MannequinJobStatus =
-  | 'queued'
-  | 'running'
-  | 'completed'
-  | 'failed'
-  | 'unavailable'
-  | 'needs_gender_selection'
-  | 'male_mannequin_unavailable';
-
-export interface MannequinTryOnStep {
-  step: number;
-  item_id: number;
-  role: 'base_top' | 'bottoms' | 'mid_layer' | 'outerwear' | 'one_piece';
-  vton_category: 'tops' | 'bottoms' | 'one-pieces';
-  item_name: string;
-  category_name: string;
-}
-
-export interface MannequinExcludedItem {
-  item_id: number;
-  item_name: string;
-  category_name: string;
-  reason: string;
-}
-
-export interface MannequinTryOnRequest {
-  item_ids: number[];
-  gender?: MannequinGender | null;
-  num_timesteps?: number;
-}
-
-export interface MannequinTryOnJobResponse {
-  job_id: string | null;
-  status: MannequinJobStatus;
-  cached: boolean;
-  mannequin_gender: MannequinGender | null;
-  gender_source: 'explicit' | 'inferred' | 'needs_selection';
-  gender_message: string | null;
-  pipeline_steps: MannequinTryOnStep[];
-  included_item_ids: number[];
-  excluded_items: MannequinExcludedItem[];
-  progress_step: number;
-  progress_total: number;
-  progress_message: string | null;
-  image_url: string | null;
-  inference_duration_sec: number | null;
-  error: string | null;
-  created_at: string | null;
-  updated_at: string | null;
-}
-
-export interface MannequinVtonServiceStatus {
-  worker_configured: boolean;
-  worker_reachable: boolean;
-  available_mannequins: Record<string, boolean>;
-  supported_roles: string[];
-  excluded_categories_note: string;
-}
-
-export function startMannequinTryOn(
-  token: string,
-  payload: MannequinTryOnRequest,
-): Promise<MannequinTryOnJobResponse> {
-  return request<MannequinTryOnJobResponse>('/outfits/mannequin-tryon', {
-    method: 'POST',
-    body: payload,
-    token,
-  });
-}
-
-export function getMannequinTryOnJob(
-  token: string,
-  jobId: string,
-): Promise<MannequinTryOnJobResponse> {
-  return request<MannequinTryOnJobResponse>(`/outfits/mannequin-tryon/jobs/${encodeURIComponent(jobId)}`, {
-    token,
-  });
-}
-
-export function getMannequinTryOnStatus(token: string): Promise<MannequinVtonServiceStatus> {
-  return request<MannequinVtonServiceStatus>('/outfits/mannequin-tryon/status', {
     token,
   });
 }

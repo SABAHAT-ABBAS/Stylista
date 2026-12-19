@@ -83,7 +83,7 @@ export function DummyOutfitComposition({
 }: {
   items: ClothingItem[];
   token: string;
-  /** Just the dress form with the garments (used inside the Mannequin tab). */
+  /** Just the dress form with the garments (used inside the Dress form tab). */
   embedded?: boolean;
 }) {
   const [canvasWidth, setCanvasWidth] = useState(0);

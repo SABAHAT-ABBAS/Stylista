@@ -15,7 +15,7 @@ import { authPalette } from '@/components/auth-ui';
 import { layoutFlatLay } from '@/lib/outfit-composition';
 import { createStyledLook, type ClothingItem } from '@/lib/api';
 
-type PreviewMode = 'board' | 'mannequin';
+type PreviewMode = 'board' | 'dress-form';
 
 // One Board flat-lay render at a time so local backend cutouts stay responsive.
 let styledLookQueue: Promise<unknown> = Promise.resolve();
@@ -70,7 +70,7 @@ export function OutfitFlatLay({
 
   const viewOptions: PreviewMode[] = boardOnly
     ? ['board']
-    : ['board', 'mannequin'];
+    : ['board', 'dress-form'];
   const boardRequestKey = `editorial:${itemsKey}`;
   const boardReady = Boolean(boardUri) && boardKey === boardRequestKey;
   const boardLoading =
